@@ -18,9 +18,9 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC,
-    CreateRoundRectRgn, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
-    HALFTONE, HRGN, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC, SRCCOPY,
-    SelectObject, SetStretchBltMode, SetWindowRgn, StretchBlt,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, HALFTONE,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC, SRCCOPY, SelectObject,
+    SetStretchBltMode, StretchBlt,
 };
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows::Win32::System::DataExchange::{
@@ -47,11 +47,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ICON_SMALL, IMAGE_ICON, IsIconic, IsWindow, IsWindowVisible, IsZoomed, LR_DEFAULTSIZE,
     LR_LOADFROMFILE, LoadImageW, MINMAXINFO, PostMessageW, SM_CXSCREEN, SM_CYSCREEN,
     SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETCLIENTAREAANIMATION, SPI_GETDESKWALLPAPER, SW_MAXIMIZE,
-    SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW,
+    SW_RESTORE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW,
     SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
     SystemParametersInfoW, WINDOWPLACEMENT, WM_CLOSE, WM_COPYDATA, WM_GETMINMAXINFO, WM_SETICON,
-    WM_SIZE, WS_CAPTION, WS_SYSMENU,
+    WS_CAPTION, WS_SYSMENU,
 };
 
 use windows::core::{PCSTR, PCWSTR};
@@ -217,7 +217,7 @@ pub fn apply_theme(hwnd: Option<HWND>, dark: bool) {
     };
     enforce_frameless(hwnd);
     unsafe {
-        let rounded: i32 = 2; // DWMWCP_ROUND
+        let rounded: i32 = 1; // DWMWCP_DONOTROUND: square edges for Windows compatibility
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWINDOWATTRIBUTE(DWMWA_WINDOW_CORNER_PREFERENCE),
@@ -225,7 +225,6 @@ pub fn apply_theme(hwnd: Option<HWND>, dark: bool) {
             std::mem::size_of::<i32>() as u32,
         );
         suppress_window_border(hwnd);
-        sync_window_region(hwnd);
         apply_obsidian_glass(hwnd, dark);
         // Let Windows play its native scale-up + fade-in window reveal.
         let transitions_disabled: i32 = 0; // FALSE
@@ -275,40 +274,6 @@ pub fn enforce_frameless(hwnd: HWND) {
             // Re-assert after the frame change; DWM can reintroduce its
             // square 1px border when the window style is rewritten.
             suppress_window_border(hwnd);
-            sync_window_region(hwnd);
-        }
-    }
-}
-
-/// Clips the window to a rounded region.
-///
-/// DWM's rounded-corner preference can still leave a rectangular activation
-/// border or shadow on some Windows 11 configurations. A window region
-/// guarantees the rounded silhouette and clips any stray non-client pixel.
-/// Maximized and minimized windows use the default rectangular region; the
-/// taskbar remains visible because `WM_GETMINMAXINFO` clamps to the work area.
-fn sync_window_region(hwnd: HWND) {
-    unsafe {
-        if IsZoomed(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
-            let _ = SetWindowRgn(hwnd, HRGN(std::ptr::null_mut()), true);
-            return;
-        }
-        let mut rect = RECT::default();
-        if GetWindowRect(hwnd, &mut rect).is_err() {
-            return;
-        }
-        let width = rect.right - rect.left;
-        let height = rect.bottom - rect.top;
-        if width <= 0 || height <= 0 {
-            return;
-        }
-        let radius = 9;
-        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
-        if region.is_invalid() {
-            return;
-        }
-        if SetWindowRgn(hwnd, region, true) == 0 {
-            let _ = DeleteObject(region);
         }
     }
 }
@@ -928,9 +893,6 @@ unsafe extern "system" fn forward_subclass_proc(
     _data: usize,
 ) -> LRESULT {
     unsafe {
-        if msg == WM_SIZE {
-            sync_window_region(hwnd);
-        }
         if msg == WM_GETMINMAXINFO {
             // Keep maximized Pane inside the monitor work area so the taskbar
             // stays visible. `WM_NCCALCSIZE` alone is not enough because
@@ -988,7 +950,9 @@ pub fn attach_parent_console() {
 pub fn minimize(hwnd: Option<HWND>) {
     if let Some(hwnd) = hwnd {
         unsafe {
-            let _ = ShowWindow(hwnd, SW_MINIMIZE);
+            // Show minimized rather than plain SW_MINIMIZE: a window minimized
+            // before its first present can lose its taskbar entry entirely.
+            let _ = ShowWindow(hwnd, SW_SHOWMINIMIZED);
         }
     }
 }
@@ -1000,7 +964,6 @@ pub fn toggle_maximize(hwnd: Option<HWND>) {
             let _ = ShowWindow(hwnd, if maximized { SW_RESTORE } else { SW_MAXIMIZE });
             enforce_frameless(hwnd);
             suppress_window_border(hwnd);
-            sync_window_region(hwnd);
         }
     }
 }

@@ -374,6 +374,9 @@ pub fn run(
                     if let Some(hwnd) = platform::main_hwnd() {
                         platform::apply_theme(Some(hwnd), dark);
                         if start_minimized {
+                            // Give the window its first present/taskbar entry,
+                            // then minimize so it can always be restored.
+                            platform::reveal(Some(hwnd), false);
                             platform::minimize(Some(hwnd));
                         } else {
                             platform::reveal(Some(hwnd), true);
@@ -983,6 +986,15 @@ impl App {
         self.ui.set_status_left(left.into());
         self.ui.set_status_right(right.into());
         self.ui.set_selected_count(selected_count as i32);
+        let selected_archive = tab.selected.len() == 1
+            && tab
+                .selected
+                .iter()
+                .next()
+                .and_then(|path| path.file_name())
+                .and_then(|name| name.to_str())
+                .is_some_and(is_archive_name);
+        self.ui.set_selected_is_archive(selected_archive);
     }
 
     // ── Navigation ────────────────────────────────────────────────────────
@@ -2423,6 +2435,20 @@ impl App {
                 self.new_tab(Some(path));
             } else {
                 self.navigate_to(path, true);
+            }
+        } else if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_archive_name)
+        {
+            // Archives open in Refract by default so the two Rust apps feel
+            // like one shell.
+            match launch_refract(&[path.to_string_lossy().into_owned()]) {
+                Ok(()) => self.ui.invoke_grab_key_focus(),
+                Err(_) => {
+                    ops::open_in_shell(&path);
+                    self.ui.invoke_grab_key_focus();
+                }
             }
         } else {
             ops::open_in_shell(&path);
@@ -4045,6 +4071,9 @@ impl App {
             "cycle-sidebar" => self.cycle_sidebar(),
             "visibility" => self.open_visibility(),
             "settings" => self.open_settings(),
+            "refract-open" => self.open_selection_in_refract(),
+            "refract-extract" => self.extract_selection_with_refract(2),
+            "refract-compress" => self.compress_selection_with_refract(),
             "undo" => self.undo(),
             "redo" => self.redo(),
             "sort-name" => self.apply_sort(0, true),
@@ -4636,12 +4665,14 @@ impl App {
                 if !self.startup_revealed {
                     self.startup_revealed = true;
                     if self.minimize_pending {
+                        platform::reveal(Some(hwnd), false);
                         platform::minimize(Some(hwnd));
                         self.minimize_pending = false;
                     } else {
                         platform::reveal(Some(hwnd), true);
                     }
                 } else if self.minimize_pending {
+                    platform::reveal(Some(hwnd), false);
                     platform::minimize(Some(hwnd));
                     self.minimize_pending = false;
                 }
@@ -4941,7 +4972,7 @@ fn launch_refract(args: &[String]) -> Result<(), String> {
 }
 
 fn command_list() -> Vec<CommandRow> {
-    let rows: [(&str, &str, &str); 36] = [
+    let rows: [(&str, &str, &str); 39] = [
         ("new-folder", "New folder", "Ctrl+Shift+N"),
         ("new-file", "New text file", "Ctrl+N"),
         ("new-paneignore", "New .paneignore", ""),
@@ -4978,6 +5009,13 @@ fn command_list() -> Vec<CommandRow> {
         ("new-tab", "New tab", "Ctrl+T"),
         ("go-up", "Go up one folder", "Alt+Up"),
         ("open-settings", "Open settings", ""),
+        ("refract-open", "Open selected archive in Refract", ""),
+        (
+            "refract-extract",
+            "Extract selected archive with Refract",
+            "",
+        ),
+        ("refract-compress", "Compress selection with Refract", ""),
     ];
     rows.iter()
         .map(|(id, label, shortcut)| CommandRow {

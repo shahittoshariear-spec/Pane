@@ -567,6 +567,14 @@ deployment machine if exact current numbers are required.
 
 ## Changelog
 
+- **2026-12-08 — Square edges, Refract everywhere, resilient minimize, draggable Recycle Bin.**
+  Switched the window to `DWMWCP_DONOTROUND` and removed the custom window region so manual
+  resizing is stable and the square frame matches Windows. Archives now open in Refract on
+  double-click, from the selection dock, command palette and context menu. Start-minimized now
+  reveals the window before `SW_SHOWMINIMIZED` so the taskbar entry is always restorable, and
+  the Recycle Bin became a modern draggable glass panel with an entrance animation, hover rows
+  and a grip header.
+
 - **2026-12-07 — Living themes, Refract integration, native Recycle Bin, and safe rename.**
   Added a second luminous accent tone, gradient tab/selection accents and two slow-breathing
   aurora layers so every preset and custom theme has depth. The window is clipped to a

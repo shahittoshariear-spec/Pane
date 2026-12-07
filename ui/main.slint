@@ -3273,6 +3273,23 @@ export component MainWindow inherits Window {
     in property <[RecycleRow]> recycle-items;
     in-out property <bool> recycle-open: false;
     in property <string> recycle-summary;
+    in-out property <length> recycle-x: 0px;
+    in-out property <length> recycle-y: 0px;
+    property <bool> recycle-dragging: false;
+    property <length> recycle-drag-start-x: 0px;
+    property <length> recycle-drag-start-y: 0px;
+    property <length> recycle-drag-start-mouse-x: 0px;
+    property <length> recycle-drag-start-mouse-y: 0px;
+    property <bool> recycle-born: false;
+    property <length> recycle-panel-width: min(780px, root.width - 40px);
+    property <length> recycle-panel-height: min(580px, root.height - 40px);
+    changed recycle-open => {
+        if (self.recycle-open) {
+            self.recycle-x = max(8px, (root.width - self.recycle-panel-width) / 2);
+            self.recycle-y = max(8px, (root.height - self.recycle-panel-height) / 2);
+        }
+        self.recycle-born = false;
+    }
 
     // Chrome state
     in property <string> current-path;
@@ -3341,6 +3358,7 @@ export component MainWindow inherits Window {
     in property <int> sort-column: 0;
     in property <bool> sort-ascending: true;
     in property <int> selected-count;
+    in property <bool> selected-is-archive: false;
     in property <int> selection-bar-mode: 0;
     in property <int> reveal-index: -1;
     // Rubber-band multi-selection state.
@@ -5598,6 +5616,13 @@ export component MainWindow inherits Window {
                                     show-label: false;
                                     clicked => { root.rename-selection(); }
                                 }
+                                if (root.selected-is-archive) : SelectionAction {
+                                    icon: "export";
+                                    label: "Extract";
+                                    tip: "Extract archive with Refract";
+                                    show-label: false;
+                                    clicked => { root.extract-with-refract(2); }
+                                }
 
                                 Rectangle {
                                     width: 8px;
@@ -7387,60 +7412,155 @@ export component MainWindow inherits Window {
 
         TouchArea { clicked => { root.recycle-close(); } }
 
-        Rectangle {
-            width: min(780px, root.width - 40px);
-            height: min(560px, root.height - 40px);
-            x: (root.width - self.width) / 2;
-            y: (root.height - self.height) / 2;
-            border-radius: 16px;
+        recycle-panel := Rectangle {
+            x: root.recycle-x;
+            y: root.recycle-y;
+            width: root.recycle-panel-width;
+            height: root.recycle-panel-height;
+            border-radius: 20px;
             background: PaneTheme.glass-modal;
             border-width: 1px;
             border-color: PaneTheme.glass-border-strong;
             clip: true;
-            drop-shadow-blur: 44px;
-            drop-shadow-color: #000000B0;
-            drop-shadow-offset-y: 14px;
+            drop-shadow-blur: 52px;
+            drop-shadow-color: #000000C0;
+            drop-shadow-offset-y: 16px;
+            opacity: root.recycle-born ? 1.0 : 0.0;
+            transform-scale-x: root.recycle-born ? 1.0 : 0.97;
+            transform-scale-y: root.recycle-born ? 1.0 : 0.97;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            animate opacity { duration: 170ms * PaneTheme.animation-scale; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            animate transform-scale-x { duration: 190ms * PaneTheme.animation-scale; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            animate transform-scale-y { duration: 190ms * PaneTheme.animation-scale; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            init => { root.recycle-born = true; }
 
             TouchArea { width: 100%; height: 100%; }
 
             VerticalLayout {
                 padding: 16px;
-                spacing: 10px;
+                spacing: 11px;
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    cross-axis-alignment: center;
-                    Glyph { name: "trash"; glyph-size: 20px; color: PaneTheme.danger; }
-                    Text {
-                        text: "Recycle Bin";
-                        color: PaneTheme.text;
-                        font-size: (20px) * PaneTheme.text-scale;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
+                // Draggable glass header with a centred grip.
+                Rectangle {
+                    height: 60px;
+
+                    Rectangle {
+                        x: (parent.width - 44px) / 2;
+                        y: 4px;
+                        width: 44px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: PaneTheme.dark ? #FFFFFF30 : #00000024;
                     }
-                    IconButton { icon: "close"; tip: "Close Recycle Bin"; width: 28px; button-height: 28px; icon-size: 12px; clicked => { root.recycle-close(); } }
-                }
-                Text {
-                    text: root.recycle-summary;
-                    color: PaneTheme.text-muted;
-                    font-size: (12px) * PaneTheme.text-scale;
+
+                    drag-area := TouchArea {
+                        x: 0;
+                        y: 10px;
+                        width: parent.width - 44px;
+                        height: 50px;
+                        mouse-cursor: grab;
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down) {
+                                root.recycle-dragging = true;
+                                root.recycle-drag-start-x = root.recycle-x;
+                                root.recycle-drag-start-y = root.recycle-y;
+                                root.recycle-drag-start-mouse-x = self.absolute-position.x + self.mouse-x;
+                                root.recycle-drag-start-mouse-y = self.absolute-position.y + self.mouse-y;
+                            }
+                            if (event.kind == PointerEventKind.move && root.recycle-dragging) {
+                                root.recycle-x = max(8px, min(
+                                    root.recycle-drag-start-x + (self.absolute-position.x + self.mouse-x - root.recycle-drag-start-mouse-x),
+                                    root.width - root.recycle-panel-width - 8px,
+                                ));
+                                root.recycle-y = max(8px, min(
+                                    root.recycle-drag-start-y + (self.absolute-position.y + self.mouse-y - root.recycle-drag-start-mouse-y),
+                                    root.height - root.recycle-panel-height - 8px,
+                                ));
+                            }
+                            if (event.kind == PointerEventKind.up) {
+                                root.recycle-dragging = false;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        padding-top: 8px;
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+
+                        Rectangle {
+                            width: 44px;
+                            height: 44px;
+                            border-radius: 13px;
+                            background: @linear-gradient(135deg,
+                                PaneTheme.danger.with-alpha(0.32) 0%,
+                                PaneTheme.accent.with-alpha(0.18) 100%);
+                            border-width: 1px;
+                            border-color: PaneTheme.danger.with-alpha(0.35);
+
+                            Glyph {
+                                name: "trash";
+                                glyph-size: 21px;
+                                color: PaneTheme.danger;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 1px;
+                            Text {
+                                text: "Recycle Bin";
+                                color: PaneTheme.text;
+                                font-size: (21px) * PaneTheme.text-scale;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.recycle-summary;
+                                color: PaneTheme.text-muted;
+                                font-size: (11.5px) * PaneTheme.text-scale;
+                                overflow: elide;
+                            }
+                        }
+                        IconButton {
+                            icon: "close";
+                            tip: "Close Recycle Bin";
+                            width: 30px;
+                            button-height: 30px;
+                            icon-size: 12px;
+                            clicked => { root.recycle-close(); }
+                        }
+                    }
                 }
 
-                ScrollView {
+                if (root.recycle-items.length == 0) : Rectangle {
+                    vertical-stretch: 1;
+                    Text {
+                        text: "Recycle Bin is empty";
+                        color: PaneTheme.text-faint;
+                        font-size: (14px) * PaneTheme.text-scale;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if (root.recycle-items.length > 0) : ScrollView {
                     width: 100%;
                     vertical-stretch: 1;
                     vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
                     VerticalLayout {
-                        spacing: 3px;
+                        spacing: 4px;
                         for item[index] in root.recycle-items : Rectangle {
-                            height: 50px;
-                            border-radius: 9px;
+                            height: 56px;
+                            border-radius: 11px;
                             background: row-touch.has-hover ? PaneTheme.hover : PaneTheme.glass;
                             border-width: 1px;
-                            border-color: PaneTheme.glass-border;
+                            border-color: row-touch.has-hover ? PaneTheme.glass-border-strong : PaneTheme.glass-border;
 
                             row-touch := TouchArea {
                                 clicked => { root.recycle-restore(index); }
@@ -7448,10 +7568,23 @@ export component MainWindow inherits Window {
 
                             HorizontalLayout {
                                 padding-left: 10px;
-                                padding-right: 8px;
-                                spacing: 8px;
+                                padding-right: 10px;
+                                spacing: 10px;
                                 cross-axis-alignment: center;
-                                Glyph { name: "trash"; glyph-size: 15px; color: PaneTheme.danger; }
+
+                                Rectangle {
+                                    width: 34px;
+                                    height: 34px;
+                                    border-radius: 9px;
+                                    background: PaneTheme.danger.with-alpha(0.12);
+                                    Glyph {
+                                        name: "trash";
+                                        glyph-size: 16px;
+                                        color: PaneTheme.danger;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     spacing: 1px;
