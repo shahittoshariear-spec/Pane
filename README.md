@@ -567,6 +567,11 @@ deployment machine if exact current numbers are required.
 
 ## Changelog
 
+- **2026-12-08 — Start-minimized removed; Pane always opens visibly.** The option made
+  launches look like a crash: Pane has no tray icon, so a minimized start left only a
+  taskbar entry. Startup now ignores `start_minimized`, the first-run wizard and System
+  settings no longer offer it, and existing configs are forced back to `false`.
+
 - **2026-12-08 — Square edges, Refract everywhere, resilient minimize, draggable Recycle Bin.**
   Switched the window to `DWMWCP_DONOTROUND` and removed the custom window region so manual
   resizing is stable and the square frame matches Windows. Archives now open in Refract on

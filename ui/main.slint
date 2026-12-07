@@ -8427,12 +8427,6 @@ export component MainWindow inherits Window {
                                     checked: root.win-e-enabled;
                                     toggled(value) => { root.set-win-e(value); }
                                 }
-                                SwitchRow {
-                                    label: "Start minimized";
-                                    description: "Keep Pane in the background for instant launch.";
-                                    checked: root.start-minimized;
-                                    toggled(value) => { root.set-start-minimized(value); }
-                                }
 
                                 Rectangle { height: 1px; background: PaneTheme.border-soft; }
 
@@ -8624,11 +8618,6 @@ export component MainWindow inherits Window {
                     label: "Intercept Win+E while Pane is running";
                     checked: root.win-e-enabled && root.wizard-default-manager;
                     toggled(value) => { root.win-e-enabled = value; }
-                }
-                CheckRow {
-                    label: "Launch Pane minimized in background for instant <20 ms startup";
-                    checked: root.wizard-start-minimized;
-                    toggled(value) => { root.wizard-start-minimized = value; }
                 }
 
                 Rectangle { horizontal-stretch: 1; }

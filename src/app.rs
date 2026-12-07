@@ -582,9 +582,10 @@ impl App {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             win_e_hook,
-            // "Start minimized" is for background sessions only; opening a
-            // folder or requested tab must always surface the window.
-            minimize_pending: settings.start_minimized && !explicit_path && tab_paths.is_empty(),
+            // Background launch without a tray icon made Pane invisible on
+            // startup. Always reveal the window until a real tray/preload mode
+            // exists; the persisted flag is kept for settings compatibility.
+            minimize_pending: false,
             startup_revealed: false,
             last_hwnd_check: Instant::now() - Duration::from_secs(1),
             last_session_save: Instant::now(),
@@ -3942,9 +3943,11 @@ impl App {
         });
     }
 
-    fn set_start_minimized(&mut self, enabled: bool) {
-        self.settings.start_minimized = enabled;
-        self.ui.set_start_minimized(enabled);
+    fn set_start_minimized(&mut self, _enabled: bool) {
+        // No tray icon yet: keep Pane visible so it can never launch into an
+        // invisible minimized state.
+        self.settings.start_minimized = false;
+        self.ui.set_start_minimized(false);
         self.save_settings();
     }
 
@@ -3968,7 +3971,7 @@ impl App {
         dark: bool,
         sidebar_mode: i32,
         default_manager_enabled: bool,
-        start_minimized: bool,
+        _start_minimized: bool,
         win_e: bool,
     ) {
         self.settings.dark = dark;
@@ -3978,8 +3981,8 @@ impl App {
         self.apply_backdrop(dark);
         self.settings.sidebar_mode = sidebar_mode.clamp(0, 2);
         self.ui.set_sidebar_mode(self.settings.sidebar_mode);
-        self.settings.start_minimized = start_minimized;
-        self.ui.set_start_minimized(start_minimized);
+        self.settings.start_minimized = false;
+        self.ui.set_start_minimized(false);
         self.settings.first_run_completed = true;
 
         let mut registered = false;
