@@ -567,6 +567,17 @@ deployment machine if exact current numbers are required.
 
 ## Changelog
 
+- **2026-12-07 — Living themes, Refract integration, native Recycle Bin, and safe rename.**
+  Added a second luminous accent tone, gradient tab/selection accents and two slow-breathing
+  aurora layers so every preset and custom theme has depth. The window is clipped to a
+  rounded region for a guaranteed clean silhouette. Rename now preserves the file type by
+  default, with a separate **Rename (File Type)** command (Shift+F2). The context menu gains
+  **Open in Refract**, **Extract here/to/… (Refract)** and **Compress with Refract…** using
+  Refract's `--extract*` / `--compress-open` verbs. Clicking Recycle Bin now opens Pane's own
+  bin overlay with restore, permanent delete, empty and refresh instead of launching Explorer.
+  A per-user Inno Setup installer registers Pane for Folder/Directory/Drive, creates only a
+  Start Menu shortcut, and the release assets are `pane.exe` + `Pane-setup-5.0.0.exe`.
+
 - **2026-12-07 — Work-area maximize, recursive search, full-colour themes, and clean glass edges.**
   Maximizing now clamps to the monitor work area via `WM_GETMINMAXINFO`, so the taskbar
   stays visible; the window no longer forces `WS_POPUP` and keeps winit's framed styles for
