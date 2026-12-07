@@ -1,0 +1,10 @@
+
+== Live window ==
+Renderer:          software
+Tabs:              4
+Cold launch:       95 ms (process start -> visible window)
+Working set:       40.5 MB after 2 s, 40.5 MB after 5 s
+Private WS:        19.1 MB (Task Manager memory)
+Private bytes:     21.2 MB
+Window rect:       156,156 1380x840
+Explorer WS:       335.8 MB (for reference)

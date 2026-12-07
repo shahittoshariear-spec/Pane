@@ -1,0 +1,6 @@
+/target
+/.cargo
+/.local
+/*.pdb
+
+/issue*.png

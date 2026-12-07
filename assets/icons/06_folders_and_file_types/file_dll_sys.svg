@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="pg_file_dll_sys" x1="22" y1="12" x2="106" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e2c46"/>
+      <stop offset="100%" stop-color="#0e1626"/>
+    </linearGradient>
+  </defs>
+  <rect x="22" y="12" width="84" height="104" rx="12" fill="url(#pg_file_dll_sys)" stroke="#ffffff" stroke-opacity="0.28" stroke-width="2"/>
+  <line x1="30" y1="13.5" x2="98" y2="13.5" stroke="#ffffff" stroke-opacity="0.75" stroke-width="2" stroke-linecap="round"/>
+  <line x1="38" y1="34" x2="90" y2="34" stroke="#cbd5e1" stroke-opacity="0.65" stroke-width="3" stroke-linecap="round"/>
+  <line x1="38" y1="46" x2="82" y2="46" stroke="#cbd5e1" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round"/>
+  <rect x="30" y="78" width="68" height="26" rx="6" fill="#475569" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.5"/>
+  <text x="64" y="96" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, sans-serif" font-weight="700" font-size="14">DLL</text>
+</svg>

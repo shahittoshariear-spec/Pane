@@ -1,0 +1,209 @@
+// Pane visual identity — "Frosted Glass" light and "Obsidian Glass" dark.
+// Slint 8-digit color literals are #RRGGBBAA (alpha last).
+//
+// v5.1: GlassTokens is the single source of truth for the frosted-glass
+// material system. Every chrome surface, card, pill, and overlay samples these
+// tokens so the dark/light themes stay perfectly in sync.
+//
+// The winit swapchain is created with a real alpha channel (see
+// main::translucent_selector), so these low-alpha neutral obsidian layers composite
+// directly over the live Windows DWM Acrylic backdrop. A pre-show desktop capture
+// remains only as a fallback for renderers that cannot composite desktop alpha.
+// The tokens below stay translucent so the frost reads through the chrome exactly
+// as it does over the live blur.
+
+export global GlassTokens {
+    // Theme source of truth lives on PaneTheme.dark.
+    out property <bool> dark: PaneTheme.dark;
+
+    // Full-window canvas: almost bare so the live DWM Acrylic blur and the
+    // desktop wallpaper provide the color. No navy/aurora tint.
+    out property <color> canvas-tint: dark ? #0A0B0F1A : #F5F5F73D;
+    // Title/tab bar, toolbar, sidebar, and status bar glass. Slightly more
+    // translucent so the vibrant backdrop hue carries into the chrome the way
+    // macOS toolbars pick up the desktop behind them.
+    out property <color> chrome-glass: dark ? #16171B80 : #F7F7FAB4;
+
+    // Specular card/pill fills.
+    out property <brush> card-fill: dark
+        ? @linear-gradient(180deg, #FFFFFF16 0%, #FFFFFF05 100%)
+        : @linear-gradient(180deg, #FFFFFFD9 0%, #FFFFFF99 100%);
+    out property <brush> card-fill-hover: dark
+        ? @linear-gradient(180deg, #FFFFFF29 0%, #FFFFFF0D 100%)
+        : @linear-gradient(180deg, #FFFFFFFF 0%, #FFFFFFC7 100%);
+    out property <brush> card-fill-selected: dark
+        ? @linear-gradient(180deg, PaneTheme.accent.with-alpha(0.22) 0%, PaneTheme.accent.with-alpha(0.06) 100%)
+        : @linear-gradient(180deg, PaneTheme.accent.with-alpha(0.18) 0%, PaneTheme.accent.with-alpha(0.05) 100%);
+
+    // Crisp 1px specular rims.
+    out property <color> glass-border: dark ? #FFFFFF24 : #0000001C;
+    out property <color> glass-border-highlight: dark ? #FFFFFF3D : #00000038;
+    out property <color> accent-border: PaneTheme.accent.with-alpha(0.70);
+    // Floating selection bar, tooltips, popovers, and context menus.
+    out property <color> overlay-glass: dark ? #1C1C1EF0 : #F7F7FAF7;
+}
+
+export global PaneTheme {
+    in-out property <bool> dark: true;
+
+    // Theme preset: 0 Obsidian, 1 Graphite, 2 Honey, 3 Emerald, 4 Rose,
+    // 5 Frost, 6 Custom. Custom themes choose an accent and an overall
+    // background tint independently.
+    in-out property <int> preset: 0;
+    in-out property <color> custom-accent: #0A84FFFF;
+    in-out property <color> custom-base: #0A84FFFF;
+    in-out property <int> custom-base-preset: 0;
+    // Typography.
+    in-out property <string> font-family: "Segoe UI Variable Text";
+    in-out property <float> text-scale: 1.0;
+
+    // Motion (1.0 = full Fluent physics, 0.0 = Windows animations disabled)
+    in-out property <float> animation-scale: 1.0;
+    // Live UI zoom (0.85 – 1.50), driven by Ctrl+Plus / Ctrl+Minus / Ctrl+0 / Ctrl+Wheel
+    in-out property <float> ui-zoom: 1.0;
+
+    // Surfaces — Apple-style neutral glass. Very low alpha lets the live blur
+    // carry the wallpaper color while these layers keep text legible.
+    out property <brush> bg: dark
+        ? @linear-gradient(155deg, #0A0B0F0A 0%, #0A0B0F0A 52%, #0A0B0F0A 100%)
+        : @linear-gradient(155deg, #F5F5F70A 0%, #F5F5F70A 52%, #F5F5F70A 100%);
+    // Inner folder viewport: a light scrim over the blurred desktop.
+    out property <color> surface: dark ? #0E0F1266 : #FFFFFF5C;
+    out property <color> surface-2: dark ? #FFFFFF1A : #FFFFFFD9;
+    out property <color> surface-3: dark ? #1C1D22E6 : #F5F5F7F0;
+    // Titlebar / top chrome glass.
+    out property <color> titlebar: GlassTokens.chrome-glass;
+    // Sidebar and details panels share the chrome glass layer.
+    out property <color> sidebar: GlassTokens.chrome-glass;
+    out property <color> border: GlassTokens.glass-border;
+    out property <color> border-soft: dark ? #FFFFFF0F : #0000000F;
+
+    // Text
+    out property <color> text: dark ? #F5F5F7FF : #1D1D1FFF;
+    out property <color> text-muted: dark ? #A1A1A6FF : #6E6E73FF;
+    out property <color> text-faint: dark ? #6E6E73FF : #86868BFF;
+
+    // Accents
+    out property <color> accent: preset == 1 ? (dark ? #C7C7CCFF : #48484AFF)
+        : preset == 2 ? (dark ? #FFB340FF : #B45F00FF)
+        : preset == 3 ? (dark ? #30D158FF : #248A3DFF)
+        : preset == 4 ? (dark ? #FF6482FF : #D70015FF)
+        : preset == 5 ? (dark ? #64D2FFFF : #0071A4FF)
+        : preset == 6 ? custom-accent
+        : (dark ? #0A84FFFF : #007AFFFF);
+    out property <color> accent-soft: accent.with-alpha(0.20);
+    out property <color> accent-strong: accent;
+    // Luminous partner tone: every theme gets a brighter second accent so
+    // gradients, glows and aurora washes have colour depth instead of a flat
+    // single-hue shell.
+    out property <color> accent-2: accent.mix(#FFFFFF, 0.42);
+    out property <brush> accent-gradient: @linear-gradient(135deg, accent 0%, accent-2 100%);
+    out property <color> hover: dark ? #FFFFFF17 : #0000000D;
+    out property <color> selected: accent.with-alpha(0.20);
+    out property <color> selected-border: accent.with-alpha(0.55);
+    // The active accent (including custom themes) washes the glass canvas so
+    // the selected material reads across the whole background, not only the
+    // chrome and selection states. Custom themes expose a second colour so the
+    // overall glass tint and the interactive accent can differ.
+    out property <brush> theme-wash: preset == 6
+        ? @linear-gradient(135deg, custom-base.with-alpha(dark ? 0.30 : 0.18) 0%, custom-base.with-alpha(dark ? 0.10 : 0.06) 100%)
+        : @linear-gradient(135deg, accent.with-alpha(dark ? 0.23 : 0.15) 0%, accent-2.with-alpha(dark ? 0.07 : 0.04) 100%);
+    // Living aurora sweeps layered over the wash. They breathe slowly between
+    // two opacities in MainWindow, giving every preset and custom theme depth
+    // without a per-frame shader (the animation only runs on the 9s timer).
+    out property <brush> aurora-top: @linear-gradient(118deg,
+        accent-2.with-alpha(dark ? 0.22 : 0.17) 0%,
+        accent-2.with-alpha(dark ? 0.05 : 0.03) 28%,
+        #00000000 52%,
+        custom-base.with-alpha(dark ? 0.13 : 0.07) 100%);
+    out property <brush> aurora-bottom: @linear-gradient(302deg,
+        accent.with-alpha(dark ? 0.20 : 0.13) 0%,
+        #00000000 46%,
+        #00000000 100%);
+
+    // Elevated frosted pills (breadcrumb, search, dropdowns, tabs).
+    out property <brush> glass: GlassTokens.card-fill;
+    out property <color> glass-border: GlassTokens.glass-border;
+    out property <color> glass-border-strong: GlassTokens.glass-border-highlight;
+    out property <color> glass-highlight: dark ? #FFFFFF33 : #FFFFFFFF;
+    out property <brush> search-bg: GlassTokens.card-fill;
+    // Command bar shares the chrome glass in the reference so the two glass
+    // rows read as one continuous frosted shell.
+    out property <color> command-bar: GlassTokens.chrome-glass;
+    out property <color> status-bar: GlassTokens.chrome-glass;
+
+    // Low-alpha directional shades layered over the flat glass fills. They add
+    // the vertical light falloff that makes the frosted layers feel solid.
+    out property <brush> panel-shade: dark
+        ? @linear-gradient(180deg, #FFFFFF0A 0%, #FFFFFF00 42%, #00000016 100%)
+        : @linear-gradient(180deg, #FFFFFFFF 0%, #FFFFFF00 48%, #0F172A0A 100%);
+    out property <brush> viewport-shade: dark
+        ? @linear-gradient(180deg, #FFFFFF08 0%, #FFFFFF00 30%, #0000001A 100%)
+        : @linear-gradient(180deg, #FFFFFFFF 0%, #FFFFFF00 34%, #0F172A08 100%);
+    out property <brush> card-glass: GlassTokens.card-fill-hover;
+    // Layered acrylic fills. Gradients are static (never animated) so Slint can
+    // keep the color transitions on the solid backing layers at 60–240 fps.
+    out property <brush> glass-pill: GlassTokens.card-fill;
+    out property <brush> glass-popup: GlassTokens.overlay-glass;
+    out property <brush> glass-modal: dark
+        ? @linear-gradient(180deg, #2E2E33F2 0%, #1E1E22FA 100%)
+        : @linear-gradient(180deg, #FDFDFEFB 0%, #F2F2F6FC 100%);
+    out property <brush> glass-sheen: dark
+        ? @linear-gradient(180deg, #FFFFFF14 0%, #FFFFFF00 55%)
+        : @linear-gradient(180deg, #FFFFFFFF 0%, #FFFFFF00 55%);
+    // Soft top sheen for the large frosted side panels.
+    out property <brush> panel-sheen: dark
+        ? @linear-gradient(180deg, #FFFFFF0F 0%, #FFFFFF00 100%)
+        : @linear-gradient(180deg, #FFFFFF9C 0%, #FFFFFF00 100%);
+    // Chrome rim: a brighter top edge that reads as polished glass.
+    out property <brush> chrome-sheen: dark
+        ? @linear-gradient(180deg, #FFFFFF1F 0%, #FFFFFF05 48%, #FFFFFF00 100%)
+        : @linear-gradient(180deg, #FFFFFFFF 0%, #FFFFFF80 46%, #FFFFFF00 100%);
+    // Broad neutral wash. DWM Acrylic supplies the blur; this only prevents
+    // hard blotches from the captured fallback texture.
+    out property <brush> backdrop-tint: dark
+        ? @linear-gradient(135deg, #FFFFFF0A 0%, #FFFFFF00 40%, #00000000 72%, #00000026 100%)
+        : @linear-gradient(135deg, #FFFFFF38 0%, #FFFFFF00 40%, #FFFFFF00 72%, #FFFFFF4D 100%);
+    // Active tab / hover glass highlight.
+    out property <color> tab-active: dark ? #FFFFFF24 : #FFFFFFF0;
+    out property <color> row-hover: dark ? #FFFFFF12 : #0000000A;
+    out property <color> row-hover-line: dark ? #FFFFFF1A : #00000014;
+    out property <brush> row-selected: GlassTokens.card-fill-selected;
+    out property <color> row-selected-border: GlassTokens.accent-border;
+    out property <color> accent-glow: accent.with-alpha(0.28);
+    // Browser-style active tab accent pill and clean status bar
+    out property <color> tab-indicator: accent;
+
+    // No artificial aurora tints: Apple glass keeps the wallpaper's own color.
+    // A restrained edge falloff and a faint diagonal reflection are enough.
+    out property <brush> vignette: dark
+        ? @radial-gradient(circle, #00000000, #00000008)
+        : @radial-gradient(circle, #00000000, #00000005);
+    out property <brush> glass-reflection: dark
+        ? @linear-gradient(115deg, #FFFFFF0D 0%, #FFFFFF05 28%, #FFFFFF00 52%)
+        : @linear-gradient(115deg, #FFFFFF8C 0%, #FFFFFF2E 30%, #FFFFFF00 54%);
+
+    // Attribute badges
+    out property <color> badge-hidden-bg: dark ? #F5A62333 : #C7770033;
+    out property <color> badge-hidden-text: dark ? #F5C46BFF : #9A5B00FF;
+    out property <color> badge-system-bg: dark ? #FF6B6B33 : #D11A1A33;
+    out property <color> badge-system-text: dark ? #FF9A9AFF : #B01A1AFF;
+    out property <color> badge-dotfile-bg: dark ? #34D39933 : #058A5B33;
+    out property <color> badge-dotfile-text: dark ? #7BE3B3FF : #057A51FF;
+    out property <color> badge-junction-bg: dark ? #B48CFF33 : #6E48D633;
+    out property <color> badge-junction-text: dark ? #D0B8FFFF : #5F3BC4FF;
+    out property <color> badge-neutral-bg: dark ? #FFFFFF22 : #00000014;
+    out property <color> badge-neutral-text: dark ? #BAC6D6FF : #5C6B7EFF;
+
+    out property <color> danger: #FF453AFF;
+    out property <color> danger-hover: #FF6961FF;
+    out property <color> success: dark ? #30D158FF : #248A3DFF;
+
+    // Brand marks (front-view glass folder; obsidian for dark mode)
+    out property <image> brand-icon: dark
+        ? @image-url("../assets/png/Pane-Glass-Folder-Obsidian_32x32.png")
+        : @image-url("../assets/png/Pane-Glass-Folder_32x32.png");
+    out property <image> brand-icon-large: dark
+        ? @image-url("../assets/png/Pane-Glass-Folder-Obsidian_64x64.png")
+        : @image-url("../assets/png/Pane-Glass-Folder_64x64.png");
+}

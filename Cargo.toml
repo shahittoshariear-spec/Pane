@@ -1,0 +1,74 @@
+[package]
+name = "pane"
+version = "5.0.0"
+edition = "2024"
+description = "Pane — a high-speed, ultra-lightweight Windows file manager built with Rust + Slint"
+license = "MIT"
+build = "build.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+crossbeam-channel = "0.5"
+globset = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+once_cell = "1"
+parking_lot = "0.12"
+serde_json = "1"
+slint = { version = "1.19", default-features = false, features = [
+    "backend-winit",
+    "compat-1-18",
+    "std",
+    # Exposes BackendSelector::with_winit_window_attributes_hook so the winit
+    # swapchain is created with a real alpha channel for DWM Acrylic.
+    "unstable-winit-030",
+] }
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+    "Win32_System_ProcessStatus",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_DataExchange",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Console",
+    "Win32_Security",
+] }
+
+[features]
+# FemtoVG is the primary GPU renderer. The software renderer is compiled into
+# the default build as a fail-safe so a broken OpenGL driver can never leave
+# Pane as a taskbar-only process.
+#   cargo build --release --features renderer-software
+#   pane.exe --renderer software
+renderer-femtovg = ["slint/renderer-femtovg"]
+renderer-software = ["slint/renderer-software"]
+default = ["renderer-femtovg", "renderer-software"]
+
+[build-dependencies]
+slint-build = "1.19"
+winres = "0.1"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = 3

@@ -1,0 +1,702 @@
+{
+  "pack_name": "Pane Visual Assets Pack",
+  "total_icon_pairs": 87,
+  "assets": [
+    {
+      "id": "pane_logo_obsidian",
+      "category": "Brand & Window",
+      "svg": "01_brand_and_window/pane_logo_obsidian.svg",
+      "png": "01_brand_and_window/pane_logo_obsidian.png",
+      "size_px": 128,
+      "ui_usage": "Top-left Pane brand logo in Dark Obsidian Glass mode (replaces old 3-line icon)"
+    },
+    {
+      "id": "pane_logo_crystal",
+      "category": "Brand & Window",
+      "svg": "01_brand_and_window/pane_logo_crystal.svg",
+      "png": "01_brand_and_window/pane_logo_crystal.png",
+      "size_px": 128,
+      "ui_usage": "Top-left Pane brand logo in Light Crystal Glass mode"
+    },
+    {
+      "id": "tab_new_plus",
+      "category": "Brand & Window",
+      "svg": "01_brand_and_window/tab_new_plus.svg",
+      "png": "01_brand_and_window/tab_new_plus.png",
+      "size_px": 64,
+      "ui_usage": "New tab '+' button in top tab strip"
+    },
+    {
+      "id": "tab_close_x",
+      "category": "Brand & Window",
+      "svg": "01_brand_and_window/tab_close_x.svg",
+      "png": "01_brand_and_window/tab_close_x.png",
+      "size_px": 64,
+      "ui_usage": "Close tab '\u00d7' button"
+    },
+    {
+      "id": "window_minimize",
+      "category": "Brand & Window",
+      "svg": "01_brand_and_window/window_minimize.svg",
+      "png": "01_brand_and_window/window_minimize.png",
+      "size_px": 64,
+      "ui_usage": "Windows 11 caption Minimize button"
+    },
+    {
+      "id": "window_maximize",
+      "category": "Brand & Window",
+      "svg": "01_brand_and_window/window_maximize.svg",
+      "png": "01_brand_and_window/window_maximize.png",
+      "size_px": 64,
+      "ui_usage": "Windows 11 caption Maximize button"
+    },
+    {
+      "id": "window_restore",
+      "category": "Brand & Window",
+      "svg": "01_brand_and_window/window_restore.svg",
+      "png": "01_brand_and_window/window_restore.png",
+      "size_px": 64,
+      "ui_usage": "Windows 11 caption Restore Down button"
+    },
+    {
+      "id": "window_close",
+      "category": "Brand & Window",
+      "svg": "01_brand_and_window/window_close.svg",
+      "png": "01_brand_and_window/window_close.png",
+      "size_px": 64,
+      "ui_usage": "Windows 11 caption Close button"
+    },
+    {
+      "id": "nav_back",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/nav_back.svg",
+      "png": "02_navigation_and_toolbar/nav_back.png",
+      "size_px": 64,
+      "ui_usage": "Back history arrow button"
+    },
+    {
+      "id": "nav_forward",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/nav_forward.svg",
+      "png": "02_navigation_and_toolbar/nav_forward.png",
+      "size_px": 64,
+      "ui_usage": "Forward history arrow button"
+    },
+    {
+      "id": "nav_up",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/nav_up.svg",
+      "png": "02_navigation_and_toolbar/nav_up.png",
+      "size_px": 64,
+      "ui_usage": "Up to parent folder arrow button"
+    },
+    {
+      "id": "nav_refresh",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/nav_refresh.svg",
+      "png": "02_navigation_and_toolbar/nav_refresh.png",
+      "size_px": 64,
+      "ui_usage": "Rescan / refresh directory button"
+    },
+    {
+      "id": "breadcrumb_chevron",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/breadcrumb_chevron.svg",
+      "png": "02_navigation_and_toolbar/breadcrumb_chevron.png",
+      "size_px": 64,
+      "ui_usage": "Path breadcrumb separator chevron '>'"
+    },
+    {
+      "id": "breadcrumb_copy_path",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/breadcrumb_copy_path.svg",
+      "png": "02_navigation_and_toolbar/breadcrumb_copy_path.png",
+      "size_px": 64,
+      "ui_usage": "Copy current folder path icon inside breadcrumb pill"
+    },
+    {
+      "id": "toolbar_new_plus",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/toolbar_new_plus.svg",
+      "png": "02_navigation_and_toolbar/toolbar_new_plus.png",
+      "size_px": 64,
+      "ui_usage": "'+ New' dropdown button icon"
+    },
+    {
+      "id": "toolbar_sort",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/toolbar_sort.svg",
+      "png": "02_navigation_and_toolbar/toolbar_sort.png",
+      "size_px": 64,
+      "ui_usage": "'Sort' dropdown button icon"
+    },
+    {
+      "id": "toolbar_view",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/toolbar_view.svg",
+      "png": "02_navigation_and_toolbar/toolbar_view.png",
+      "size_px": 64,
+      "ui_usage": "'View' layout dropdown button icon"
+    },
+    {
+      "id": "toolbar_scale_thermal",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/toolbar_scale_thermal.svg",
+      "png": "02_navigation_and_toolbar/toolbar_scale_thermal.png",
+      "size_px": 64,
+      "ui_usage": "'Scale: % of folder / Max sibling' thermal bars icon"
+    },
+    {
+      "id": "toolbar_sidebar_toggle",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/toolbar_sidebar_toggle.svg",
+      "png": "02_navigation_and_toolbar/toolbar_sidebar_toggle.png",
+      "size_px": 64,
+      "ui_usage": "Toggle left navigation sidebar button"
+    },
+    {
+      "id": "toolbar_visibility_eye",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/toolbar_visibility_eye.svg",
+      "png": "02_navigation_and_toolbar/toolbar_visibility_eye.png",
+      "size_px": 64,
+      "ui_usage": "Visibility & .paneignore modal toggle (Eye open)"
+    },
+    {
+      "id": "toolbar_details_pane",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/toolbar_details_pane.svg",
+      "png": "02_navigation_and_toolbar/toolbar_details_pane.png",
+      "size_px": 64,
+      "ui_usage": "Toggle right Details/Preview inspector pane"
+    },
+    {
+      "id": "toolbar_theme_sun",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/toolbar_theme_sun.svg",
+      "png": "02_navigation_and_toolbar/toolbar_theme_sun.png",
+      "size_px": 64,
+      "ui_usage": "Theme toggle icon (Sun for switching to Light Crystal Glass)"
+    },
+    {
+      "id": "toolbar_theme_moon",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/toolbar_theme_moon.svg",
+      "png": "02_navigation_and_toolbar/toolbar_theme_moon.png",
+      "size_px": 64,
+      "ui_usage": "Theme toggle icon (Moon for switching to Dark Obsidian Glass)"
+    },
+    {
+      "id": "toolbar_settings_gear",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/toolbar_settings_gear.svg",
+      "png": "02_navigation_and_toolbar/toolbar_settings_gear.png",
+      "size_px": 64,
+      "ui_usage": "Settings gear button (fixes duplicate sun bug)"
+    },
+    {
+      "id": "search_magnifier",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/search_magnifier.svg",
+      "png": "02_navigation_and_toolbar/search_magnifier.png",
+      "size_px": 64,
+      "ui_usage": "Search input magnifying glass icon"
+    },
+    {
+      "id": "dropdown_caret",
+      "category": "Navigation & Toolbar",
+      "svg": "02_navigation_and_toolbar/dropdown_caret.svg",
+      "png": "02_navigation_and_toolbar/dropdown_caret.png",
+      "size_px": 64,
+      "ui_usage": "Compact downward caret for New/Sort/View/Scale buttons"
+    },
+    {
+      "id": "place_this_pc",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_this_pc.svg",
+      "png": "03_sidebar_places_and_drives/place_this_pc.png",
+      "size_px": 64,
+      "ui_usage": "This PC workstation monitor icon"
+    },
+    {
+      "id": "place_home",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_home.svg",
+      "png": "03_sidebar_places_and_drives/place_home.png",
+      "size_px": 64,
+      "ui_usage": "Quick Access: Home icon"
+    },
+    {
+      "id": "place_desktop",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_desktop.svg",
+      "png": "03_sidebar_places_and_drives/place_desktop.png",
+      "size_px": 64,
+      "ui_usage": "Quick Access: Desktop screen icon"
+    },
+    {
+      "id": "place_downloads",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_downloads.svg",
+      "png": "03_sidebar_places_and_drives/place_downloads.png",
+      "size_px": 64,
+      "ui_usage": "Quick Access: Downloads emerald/cyan tray arrow"
+    },
+    {
+      "id": "place_documents",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_documents.svg",
+      "png": "03_sidebar_places_and_drives/place_documents.png",
+      "size_px": 64,
+      "ui_usage": "Quick Access: Documents page icon"
+    },
+    {
+      "id": "place_pictures",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_pictures.svg",
+      "png": "03_sidebar_places_and_drives/place_pictures.png",
+      "size_px": 64,
+      "ui_usage": "Quick Access: Pictures landscape frame"
+    },
+    {
+      "id": "place_music",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_music.svg",
+      "png": "03_sidebar_places_and_drives/place_music.png",
+      "size_px": 64,
+      "ui_usage": "Quick Access: Music eighth-note icon"
+    },
+    {
+      "id": "place_videos",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_videos.svg",
+      "png": "03_sidebar_places_and_drives/place_videos.png",
+      "size_px": 64,
+      "ui_usage": "Quick Access: Videos filmstrip/play icon"
+    },
+    {
+      "id": "place_recycle_bin_empty",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_recycle_bin_empty.svg",
+      "png": "03_sidebar_places_and_drives/place_recycle_bin_empty.png",
+      "size_px": 64,
+      "ui_usage": "Quick Access: Recycle Bin (Empty translucent glass bin)"
+    },
+    {
+      "id": "place_recycle_bin_full",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_recycle_bin_full.svg",
+      "png": "03_sidebar_places_and_drives/place_recycle_bin_full.png",
+      "size_px": 64,
+      "ui_usage": "Quick Access: Recycle Bin (Full with glowing paper sheets)"
+    },
+    {
+      "id": "place_pin",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/place_pin.svg",
+      "png": "03_sidebar_places_and_drives/place_pin.png",
+      "size_px": 64,
+      "ui_usage": "Pin to Quick Access pushpin icon"
+    },
+    {
+      "id": "drive_os_windows",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/drive_os_windows.svg",
+      "png": "03_sidebar_places_and_drives/drive_os_windows.png",
+      "size_px": 64,
+      "ui_usage": "THIS PC: Windows OS System Drive (C:) icon"
+    },
+    {
+      "id": "drive_internal_ssd",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/drive_internal_ssd.svg",
+      "png": "03_sidebar_places_and_drives/drive_internal_ssd.png",
+      "size_px": 64,
+      "ui_usage": "THIS PC: Internal Storage Drive (D:, K:, S:) icon"
+    },
+    {
+      "id": "drive_external_usb",
+      "category": "Sidebar Places & Drives",
+      "svg": "03_sidebar_places_and_drives/drive_external_usb.svg",
+      "png": "03_sidebar_places_and_drives/drive_external_usb.png",
+      "size_px": 64,
+      "ui_usage": "THIS PC: External Portable / exFAT Drive (F:) icon"
+    },
+    {
+      "id": "action_open",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_open.svg",
+      "png": "04_context_menu_and_actions/action_open.png",
+      "size_px": 64,
+      "ui_usage": "Context menu: Open action icon"
+    },
+    {
+      "id": "action_open_new_tab",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_open_new_tab.svg",
+      "png": "04_context_menu_and_actions/action_open_new_tab.png",
+      "size_px": 64,
+      "ui_usage": "Context menu: Open in new tab icon"
+    },
+    {
+      "id": "action_open_with",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_open_with.svg",
+      "png": "04_context_menu_and_actions/action_open_with.png",
+      "size_px": 64,
+      "ui_usage": "Context menu: Open with... external app launch icon"
+    },
+    {
+      "id": "action_cut_scissors",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_cut_scissors.svg",
+      "png": "04_context_menu_and_actions/action_cut_scissors.png",
+      "size_px": 64,
+      "ui_usage": "Cut action icon \u2014 crisp precision scissors"
+    },
+    {
+      "id": "action_copy",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_copy.svg",
+      "png": "04_context_menu_and_actions/action_copy.png",
+      "size_px": 64,
+      "ui_usage": "Copy action icon \u2014 dual overlapping frosted glass sheets"
+    },
+    {
+      "id": "action_paste",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_paste.svg",
+      "png": "04_context_menu_and_actions/action_paste.png",
+      "size_px": 64,
+      "ui_usage": "Paste action icon \u2014 clipboard with glass document"
+    },
+    {
+      "id": "action_rename",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_rename.svg",
+      "png": "04_context_menu_and_actions/action_rename.png",
+      "size_px": 64,
+      "ui_usage": "Rename action icon \u2014 text input box + edit pencil"
+    },
+    {
+      "id": "action_share",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_share.svg",
+      "png": "04_context_menu_and_actions/action_share.png",
+      "size_px": 64,
+      "ui_usage": "Share action icon \u2014 Windows 11 glass tray with upward share arrow"
+    },
+    {
+      "id": "action_delete_trash",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_delete_trash.svg",
+      "png": "04_context_menu_and_actions/action_delete_trash.png",
+      "size_px": 64,
+      "ui_usage": "Delete to Recycle Bin trash can icon"
+    },
+    {
+      "id": "action_delete_permanent",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_delete_permanent.svg",
+      "png": "04_context_menu_and_actions/action_delete_permanent.png",
+      "size_px": 64,
+      "ui_usage": "Delete permanently (Shift+Del) warning cross trash icon"
+    },
+    {
+      "id": "action_properties_info",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_properties_info.svg",
+      "png": "04_context_menu_and_actions/action_properties_info.png",
+      "size_px": 64,
+      "ui_usage": "Windows Properties info badge icon"
+    },
+    {
+      "id": "action_copy_path",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_copy_path.svg",
+      "png": "04_context_menu_and_actions/action_copy_path.png",
+      "size_px": 64,
+      "ui_usage": "Copy full path link/path icon"
+    },
+    {
+      "id": "action_open_terminal",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_open_terminal.svg",
+      "png": "04_context_menu_and_actions/action_open_terminal.png",
+      "size_px": 64,
+      "ui_usage": "Open Terminal Here ('>_') prompt icon"
+    },
+    {
+      "id": "action_paneignore",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_paneignore.svg",
+      "png": "04_context_menu_and_actions/action_paneignore.png",
+      "size_px": 64,
+      "ui_usage": "Add to .paneignore eye-slash shield icon"
+    },
+    {
+      "id": "action_new_folder",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_new_folder.svg",
+      "png": "04_context_menu_and_actions/action_new_folder.png",
+      "size_px": 64,
+      "ui_usage": "+ New -> Folder icon"
+    },
+    {
+      "id": "action_new_file",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_new_file.svg",
+      "png": "04_context_menu_and_actions/action_new_file.png",
+      "size_px": 64,
+      "ui_usage": "+ New -> Text / Empty File icon"
+    },
+    {
+      "id": "action_compress_zip",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_compress_zip.svg",
+      "png": "04_context_menu_and_actions/action_compress_zip.png",
+      "size_px": 64,
+      "ui_usage": "Compress to ZIP archive icon"
+    },
+    {
+      "id": "action_undo",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_undo.svg",
+      "png": "04_context_menu_and_actions/action_undo.png",
+      "size_px": 64,
+      "ui_usage": "Undo file operation (Ctrl+Z) icon"
+    },
+    {
+      "id": "action_redo",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/action_redo.svg",
+      "png": "04_context_menu_and_actions/action_redo.png",
+      "size_px": 64,
+      "ui_usage": "Redo file operation (Ctrl+Y) icon"
+    },
+    {
+      "id": "submenu_arrow_right",
+      "category": "Context Menu & Actions",
+      "svg": "04_context_menu_and_actions/submenu_arrow_right.svg",
+      "png": "04_context_menu_and_actions/submenu_arrow_right.png",
+      "size_px": 64,
+      "ui_usage": "Cascading hover flyout right arrow '\u25b8'"
+    },
+    {
+      "id": "view_extra_large",
+      "category": "View Modes",
+      "svg": "05_view_modes/view_extra_large.svg",
+      "png": "05_view_modes/view_extra_large.png",
+      "size_px": 64,
+      "ui_usage": "View menu: Extra large icons (Ctrl+Shift+1)"
+    },
+    {
+      "id": "view_large",
+      "category": "View Modes",
+      "svg": "05_view_modes/view_large.svg",
+      "png": "05_view_modes/view_large.png",
+      "size_px": 64,
+      "ui_usage": "View menu: Large icons (Ctrl+Shift+2)"
+    },
+    {
+      "id": "view_medium",
+      "category": "View Modes",
+      "svg": "05_view_modes/view_medium.svg",
+      "png": "05_view_modes/view_medium.png",
+      "size_px": 64,
+      "ui_usage": "View menu: Medium icons (Ctrl+Shift+3)"
+    },
+    {
+      "id": "view_small",
+      "category": "View Modes",
+      "svg": "05_view_modes/view_small.svg",
+      "png": "05_view_modes/view_small.png",
+      "size_px": 64,
+      "ui_usage": "View menu: Small icons (Ctrl+Shift+4)"
+    },
+    {
+      "id": "view_list",
+      "category": "View Modes",
+      "svg": "05_view_modes/view_list.svg",
+      "png": "05_view_modes/view_list.png",
+      "size_px": 64,
+      "ui_usage": "View menu: List multi-column mode (Ctrl+Shift+5)"
+    },
+    {
+      "id": "view_details",
+      "category": "View Modes",
+      "svg": "05_view_modes/view_details.svg",
+      "png": "05_view_modes/view_details.png",
+      "size_px": 64,
+      "ui_usage": "View menu: Details thermal table mode (Ctrl+Shift+6)"
+    },
+    {
+      "id": "view_tiles",
+      "category": "View Modes",
+      "svg": "05_view_modes/view_tiles.svg",
+      "png": "05_view_modes/view_tiles.png",
+      "size_px": 64,
+      "ui_usage": "View menu: Tiles medium icon + metadata mode (Ctrl+Shift+7)"
+    },
+    {
+      "id": "view_content",
+      "category": "View Modes",
+      "svg": "05_view_modes/view_content.svg",
+      "png": "05_view_modes/view_content.png",
+      "size_px": 64,
+      "ui_usage": "View menu: Content wide strip + full thermal bar mode (Ctrl+Shift+8)"
+    },
+    {
+      "id": "zoom_in",
+      "category": "Zoom & Status",
+      "svg": "07_zoom_and_status/zoom_in.svg",
+      "png": "07_zoom_and_status/zoom_in.png",
+      "size_px": 64,
+      "ui_usage": "Bottom-right zoom '+' button"
+    },
+    {
+      "id": "zoom_out",
+      "category": "Zoom & Status",
+      "svg": "07_zoom_and_status/zoom_out.svg",
+      "png": "07_zoom_and_status/zoom_out.png",
+      "size_px": 64,
+      "ui_usage": "Bottom-right zoom '-' button"
+    },
+    {
+      "id": "check_mark",
+      "category": "Zoom & Status",
+      "svg": "07_zoom_and_status/check_mark.svg",
+      "png": "07_zoom_and_status/check_mark.png",
+      "size_px": 64,
+      "ui_usage": "Active selection checkmark in Sort/View/Scale menus and checkboxes"
+    },
+    {
+      "id": "folder_glass_default",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/folder_glass_default.svg",
+      "png": "06_folders_and_file_types/folder_glass_default.png",
+      "size_px": 128,
+      "ui_usage": "Primary frosted glass directory artwork for all standard folders"
+    },
+    {
+      "id": "folder_glass_open",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/folder_glass_open.svg",
+      "png": "06_folders_and_file_types/folder_glass_open.png",
+      "size_px": 128,
+      "ui_usage": "Open frosted glass folder artwork for expanded sidebar tree nodes"
+    },
+    {
+      "id": "folder_glass_hidden",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/folder_glass_hidden.svg",
+      "png": "06_folders_and_file_types/folder_glass_hidden.png",
+      "size_px": 128,
+      "ui_usage": "Ghosted slate/amber frosted glass folder for hidden/system/dot directories"
+    },
+    {
+      "id": "folder_glass_symlink",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/folder_glass_symlink.svg",
+      "png": "06_folders_and_file_types/folder_glass_symlink.png",
+      "size_px": 128,
+      "ui_usage": "Frosted glass folder with shortcut arrow badge for junctions/symlinks"
+    },
+    {
+      "id": "file_generic",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_generic.svg",
+      "png": "06_folders_and_file_types/file_generic.png",
+      "size_px": 128,
+      "ui_usage": "Generic frosted glass file icon"
+    },
+    {
+      "id": "file_video_mkv_mp4",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_video_mkv_mp4.svg",
+      "png": "06_folders_and_file_types/file_video_mkv_mp4.png",
+      "size_px": 128,
+      "ui_usage": "Video file icon (.mkv, .mp4, .avi, .webm) when thumbnail is pending"
+    },
+    {
+      "id": "file_audio_mp3_flac",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_audio_mp3_flac.svg",
+      "png": "06_folders_and_file_types/file_audio_mp3_flac.png",
+      "size_px": 128,
+      "ui_usage": "Audio file icon (.mp3, .flac, .wav, .ogg)"
+    },
+    {
+      "id": "file_image_png_jpg",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_image_png_jpg.svg",
+      "png": "06_folders_and_file_types/file_image_png_jpg.png",
+      "size_px": 128,
+      "ui_usage": "Image file icon (.png, .jpg, .webp, .svg)"
+    },
+    {
+      "id": "file_pdf",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_pdf.svg",
+      "png": "06_folders_and_file_types/file_pdf.png",
+      "size_px": 128,
+      "ui_usage": "PDF document icon (.pdf)"
+    },
+    {
+      "id": "file_code_rs_py_js",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_code_rs_py_js.svg",
+      "png": "06_folders_and_file_types/file_code_rs_py_js.png",
+      "size_px": 128,
+      "ui_usage": "Source code file icon (.rs, .py, .js, .ts, .slint, .cpp)"
+    },
+    {
+      "id": "file_web_html_css",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_web_html_css.svg",
+      "png": "06_folders_and_file_types/file_web_html_css.png",
+      "size_px": 128,
+      "ui_usage": "Web markup/style file icon (.html, .css)"
+    },
+    {
+      "id": "file_archive_zip_7z",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_archive_zip_7z.svg",
+      "png": "06_folders_and_file_types/file_archive_zip_7z.png",
+      "size_px": 128,
+      "ui_usage": "Archive crate icon (.zip, .7z, .rar, .tar, .gz)"
+    },
+    {
+      "id": "file_executable_exe_msi",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_executable_exe_msi.svg",
+      "png": "06_folders_and_file_types/file_executable_exe_msi.png",
+      "size_px": 128,
+      "ui_usage": "Executable & installer icon (.exe, .msi, .bat, .ps1)"
+    },
+    {
+      "id": "file_text_md_txt",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_text_md_txt.svg",
+      "png": "06_folders_and_file_types/file_text_md_txt.png",
+      "size_px": 128,
+      "ui_usage": "Text & Markdown document icon (.txt, .md, .log)"
+    },
+    {
+      "id": "file_config_json_toml",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_config_json_toml.svg",
+      "png": "06_folders_and_file_types/file_config_json_toml.png",
+      "size_px": 128,
+      "ui_usage": "Configuration & lockfile icon (.toml, .json, .yaml, .lock)"
+    },
+    {
+      "id": "file_dll_sys",
+      "category": "Folders & File Types",
+      "svg": "06_folders_and_file_types/file_dll_sys.svg",
+      "png": "06_folders_and_file_types/file_dll_sys.png",
+      "size_px": 128,
+      "ui_usage": "System library & driver icon (.dll, .sys, .ocx)"
+    }
+  ]
+}

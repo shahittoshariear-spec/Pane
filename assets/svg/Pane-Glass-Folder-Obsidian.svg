@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="obsBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#24344E"/>
+      <stop offset="100%" stop-color="#121C2C"/>
+    </linearGradient>
+    <linearGradient id="obsGlass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#78BEFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#2D5587" stop-opacity="0.14"/>
+    </linearGradient>
+  </defs>
+  <path d="M24 62 C24 50 33 42 45 42 H92 C101 42 107 47 112 54 L117 61 H211 C223 61 232 70 232 82 V196 C232 208 223 217 211 217 H45 C33 217 24 208 24 196 Z" fill="url(#obsBack)" stroke="#5AC8FF" stroke-width="2"/>
+  <rect x="48" y="98" width="160" height="18" rx="9" fill="#0C121E" fill-opacity="0.55"/>
+  <rect x="48" y="98" width="138" height="18" rx="9" fill="#00E5FF"/>
+  <rect x="48" y="131" width="160" height="18" rx="9" fill="#0C121E" fill-opacity="0.55"/>
+  <rect x="48" y="131" width="94" height="18" rx="9" fill="#FF9100"/>
+  <rect x="48" y="164" width="160" height="18" rx="9" fill="#0C121E" fill-opacity="0.55"/>
+  <rect x="48" y="164" width="60" height="18" rx="9" fill="#B388FF"/>
+  <rect x="24" y="74" width="208" height="143" rx="18" fill="url(#obsGlass)" stroke="#8CE1FF" stroke-opacity="0.7" stroke-width="2"/>
+</svg>

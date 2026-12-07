@@ -1,0 +1,5 @@
+Pane headless scanner benchmark
+Path:          \\?\S:\Personal Code\Pane
+Entries:       19 (7 folders, 12 files, 651 KB direct file bytes)
+Enumeration:   best 0.089 ms · avg 0.103 ms over 30 runs
+Working set:   8.9 MB
