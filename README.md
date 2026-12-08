@@ -567,6 +567,16 @@ deployment machine if exact current numbers are required.
 
 ## Changelog
 
+- **2026-12-08 — Fix clipped content and dead resize grips after leaving full screen.** A
+  top-edge drag from a maximized window restored the window rect but left winit's client
+  rect pinned to the monitor work area (`WM_NCCALCSIZE` maximized branch), so the top of the
+  scene was cut and Slint's resize hit zones no longer matched the frame until restart. Pane
+  now intercepts `WM_NCCALCSIZE` so the client area always equals the window, uses native
+  `WM_NCHITTEST` edge detection for the 8px resize border, re-delivers the final client size
+  on `WM_EXITSIZEMOVE`, and only touches DWM when the maximize state actually changes.
+  Consecutive edge resizes now work (1920x1032 max → 1920x832 → 1920x732) with the titlebar
+  and content intact.
+
 - **2026-12-08 — Native rounded window, theme flyout, safer maximize transitions.** The
   window now uses DWMWCP_ROUND while windowed or snapped and switches to square
   (DWMWCP_DONOTROUND) when maximized, matching Explorer; the DWM border stays suppressed so

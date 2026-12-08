@@ -4736,6 +4736,8 @@ impl App {
                 // Maximizing/restoring through winit can reintroduce the native
                 // caption bits; keep the frame visually borderless.
                 platform::enforce_frameless(hwnd);
+                // Safety net for native resize loops that swallow WM_SIZE.
+                platform::sync_client_size(Some(hwnd));
                 if !self.startup_revealed {
                     self.startup_revealed = true;
                     if self.minimize_pending {

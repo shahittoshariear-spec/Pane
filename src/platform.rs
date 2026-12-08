@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
@@ -19,8 +19,8 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, HALFTONE,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC, SRCCOPY, SelectObject,
-    SetStretchBltMode, StretchBlt,
+    InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC, SRCCOPY,
+    SelectObject, SetStretchBltMode, StretchBlt,
 };
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows::Win32::System::DataExchange::{
@@ -42,16 +42,18 @@ use windows::Win32::UI::Shell::{
     DROPFILES, DefSubclassProc, DragQueryFileW, HDROP, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, FindWindowW, GWL_STYLE, GetClassNameW, GetSystemMetrics, GetWindowLongPtrW,
-    GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HICON, ICON_BIG,
-    ICON_SMALL, IMAGE_ICON, IsIconic, IsWindow, IsWindowVisible, IsZoomed, LR_DEFAULTSIZE,
-    LR_LOADFROMFILE, LoadImageW, MINMAXINFO, PostMessageW, SM_CXSCREEN, SM_CYSCREEN,
-    SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETCLIENTAREAANIMATION, SPI_GETDESKWALLPAPER, SW_MAXIMIZE,
-    SW_RESTORE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW,
-    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, WINDOWPLACEMENT, WM_CLOSE, WM_COPYDATA, WM_DPICHANGED, WM_GETMINMAXINFO,
-    WM_SETICON, WM_SIZE, WS_CAPTION, WS_SYSMENU,
+    DestroyIcon, FindWindowW, GWL_STYLE, GetClassNameW, GetClientRect, GetSystemMetrics,
+    GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    HICON, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
+    ICON_BIG, ICON_SMALL, IMAGE_ICON, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+    LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadImageW, MINMAXINFO, PostMessageW, SM_CXSCREEN,
+    SM_CYSCREEN, SMTO_ABORTIFHUNG, SMTO_BLOCK, SPI_GETCLIENTAREAANIMATION, SPI_GETDESKWALLPAPER,
+    SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SendMessageTimeoutW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, SystemParametersInfoW, WINDOWPLACEMENT, WM_CLOSE, WM_COPYDATA, WM_DPICHANGED,
+    WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCHITTEST, WM_SETICON, WM_SIZE,
+    WS_CAPTION, WS_SYSMENU,
 };
 
 use windows::core::{PCSTR, PCWSTR};
@@ -240,14 +242,6 @@ pub fn apply_theme(hwnd: Option<HWND>, dark: bool) {
 /// stripping the caption bits keeps the titlebar visually frameless.
 pub fn enforce_frameless(hwnd: HWND) {
     unsafe {
-        let disabled: i32 = 2; // DWMNCRP_DISABLED
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWINDOWATTRIBUTE(DWMWA_NCRENDERING_POLICY),
-            &disabled as *const _ as *const c_void,
-            std::mem::size_of::<i32>() as u32,
-        );
-
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         let stripped = style & !((WS_CAPTION.0 | WS_SYSMENU.0) as isize);
         // Do NOT force `WS_POPUP`: winit's frameless windows keep the overlapped
@@ -255,6 +249,11 @@ pub fn enforce_frameless(hwnd: HWND) {
         // (taskbar stays visible) and Aero Snap keeps working.
         let frameless = stripped;
         if frameless != style {
+            // Disabling NC rendering is only needed when the caption bits are
+            // being stripped. Re-applying it on every pump tick made DWM
+            // re-evaluate the frame during live resizes, which could leave the
+            // client size stale and clip the scene.
+            set_nc_rendering_disabled(hwnd);
             SetWindowLongPtrW(hwnd, GWL_STYLE, frameless);
             let _ = SetWindowPos(
                 hwnd,
@@ -265,11 +264,66 @@ pub fn enforce_frameless(hwnd: HWND) {
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
+            // Re-assert after any frame change; DWM can reintroduce its square
+            // 1px border when the window style or size is rewritten.
+            apply_window_corners(hwnd);
+            suppress_window_border(hwnd);
         }
-        // Re-assert after any frame change; DWM can reintroduce its square
-        // 1px border when the window style or size is rewritten.
-        apply_window_corners(hwnd);
-        suppress_window_border(hwnd);
+    }
+}
+
+/// Disables DWM non-client rendering so winit cannot paint native caption
+/// glyphs behind Pane's custom caption buttons.
+fn set_nc_rendering_disabled(hwnd: HWND) {
+    let disabled: i32 = 2; // DWMNCRP_DISABLED
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWINDOWATTRIBUTE(DWMWA_NCRENDERING_POLICY),
+            &disabled as *const _ as *const c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+}
+
+/// Re-delivers the current client size to winit.
+///
+/// A native `SC_SIZE` drag runs a modal loop that can swallow `WM_SIZE`
+/// messages. When that happens winit keeps the pre-drag inner size: the scene
+/// renders cut off and Slint's resize hit zones no longer match the real
+/// frame. Posting the true client size after the drag cures both.
+pub fn sync_client_size(hwnd: Option<HWND>) {
+    let Some(hwnd) = hwnd else {
+        return;
+    };
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            return;
+        }
+        let mut rect = RECT::default();
+        if GetClientRect(hwnd, &mut rect).is_err() {
+            return;
+        }
+        let width = (rect.right - rect.left).max(0);
+        let height = (rect.bottom - rect.top).max(0);
+        if width == 0 || height == 0 {
+            return;
+        }
+        // Only re-deliver when the client size actually changed; the periodic
+        // pump calls this as a safety net after live resizes.
+        static LAST_CLIENT_SIZE: AtomicU64 = AtomicU64::new(0);
+        let packed64 = ((width as u64) << 32) | height as u64;
+        if LAST_CLIENT_SIZE.swap(packed64, Ordering::Relaxed) == packed64 {
+            return;
+        }
+        let packed = ((height as usize) << 16) | (width as usize & 0xFFFF);
+        let _ = PostMessageW(
+            hwnd,
+            WM_SIZE,
+            WPARAM(0), // SIZE_RESTORED
+            LPARAM(packed as isize),
+        );
+        let _ = InvalidateRect(hwnd, None, false);
     }
 }
 
@@ -910,6 +964,50 @@ unsafe extern "system" fn forward_subclass_proc(
     _data: usize,
 ) -> LRESULT {
     unsafe {
+        if msg == WM_NCCALCSIZE {
+            // Let the client area always equal the whole window. winit's
+            // maximized branch pins rgrc[0] to the monitor work area; when a
+            // top-edge drag restores from maximized that branch can leave the
+            // client taller than the window (content clipped at the top) and
+            // the resize grips pointing at the wrong coordinates.
+            if wparam.0 != 0 {
+                return LRESULT(0);
+            }
+        }
+        if msg == WM_NCHITTEST {
+            // Native edge hit-testing. Slint's frameless resize detection relies
+            // on winit's cached inner size; when a native sizing loop swallowed
+            // WM_SIZE that cache could go stale, the scene stayed clipped and
+            // the edges stopped resizing until a restart. Letting Windows own
+            // the resize border keeps the grips correct no matter what the
+            // toolkit thinks the size is.
+            if !IsZoomed(hwnd).as_bool() {
+                let x = ((lparam.0 & 0xFFFF) as u16 as i16) as i32;
+                let y = (((lparam.0 >> 16) & 0xFFFF) as u16 as i16) as i32;
+                let mut bounds = RECT::default();
+                if GetWindowRect(hwnd, &mut bounds).is_ok() {
+                    const BORDER: i32 = 8;
+                    let left = x < bounds.left + BORDER;
+                    let right = x >= bounds.right - BORDER;
+                    let top = y < bounds.top + BORDER;
+                    let bottom = y >= bounds.bottom - BORDER;
+                    let hit = match (left, right, top, bottom) {
+                        (true, _, true, _) => Some(HTTOPLEFT),
+                        (_, true, true, _) => Some(HTTOPRIGHT),
+                        (true, _, _, true) => Some(HTBOTTOMLEFT),
+                        (_, true, _, true) => Some(HTBOTTOMRIGHT),
+                        (true, _, _, _) => Some(HTLEFT),
+                        (_, true, _, _) => Some(HTRIGHT),
+                        (_, _, true, _) => Some(HTTOP),
+                        (_, _, _, true) => Some(HTBOTTOM),
+                        _ => None,
+                    };
+                    if let Some(hit) = hit {
+                        return LRESULT(hit as isize);
+                    }
+                }
+            }
+        }
         if msg == WM_GETMINMAXINFO {
             // Keep maximized Pane inside the monitor work area so the taskbar
             // stays visible. `WM_NCCALCSIZE` alone is not enough because
@@ -928,12 +1026,24 @@ unsafe extern "system" fn forward_subclass_proc(
                 mmi.ptMaxSize.y = info.rcWork.bottom - info.rcWork.top;
             }
         }
-        // A live resize or a monitor DPI change makes DWM re-evaluate the
-        // frame; re-assert the silhouette and the suppressed border so the
-        // gray 1px outline cannot come back mid-drag.
-        if msg == WM_SIZE || msg == WM_DPICHANGED {
+        if msg == WM_SIZE {
+            // Live resizes fire WM_SIZE continuously; only touch DWM when the
+            // maximize/restore state actually changes. This keeps Win+Up, snap,
+            // and programmatic maximizes in sync with the rounded/square look.
+            static LAST_ZOOMED: AtomicIsize = AtomicIsize::new(-1);
+            let zoomed = IsZoomed(hwnd).as_bool() as isize;
+            if LAST_ZOOMED.swap(zoomed, Ordering::Relaxed) != zoomed {
+                apply_window_corners(hwnd);
+                suppress_window_border(hwnd);
+            }
+        }
+        // A live resize makes DWM re-evaluate the frame. Only reassert after
+        // the sizing loop ends (and on DPI changes): poking DWM on every
+        // WM_SIZE could leave the client size stale mid-drag.
+        if msg == WM_EXITSIZEMOVE || msg == WM_DPICHANGED {
             apply_window_corners(hwnd);
             suppress_window_border(hwnd);
+            sync_client_size(Some(hwnd));
         }
         if msg == WM_COPYDATA {
             let data = &*(lparam.0 as *const COPYDATASTRUCT);

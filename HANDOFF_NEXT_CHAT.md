@@ -8,6 +8,29 @@
 - Repo: https://github.com/shahittoshariear-spec/Pane (release `v5.0.0`)
 - Installed copy: `C:\Users\shahi\AppData\Local\Programs\Pane\pane.exe`
 
+## Fixed this session: resize-from-maximized clipping (root cause found)
+- **Symptom:** dragging an edge — especially the top edge — out of a maximized window cut
+  off the top of the UI and the window could not be resized again until restart.
+- **Root cause:** winit's `WM_NCCALCSIZE` handler pins `rgrc[0]` to the monitor work area
+  whenever `IsZoomed` is true. During a restore-from-maximized sizing loop this ran late
+  and left the **client rect at 1920x1032 while the window rect was 1920x832**. The scene was
+  rendered taller than the window (top 200px clipped) and Slint's resize hit zones used the
+  stale size, so edges stopped responding.
+- **Fixes in `src/platform.rs`:**
+  - Intercept `WM_NCCALCSIZE` (wParam != 0) and return 0 so the client always equals the
+    full window rect; winit's maximized branch can no longer override it.
+  - Native `WM_NCHITTEST` returns HTTOP/HTLEFT/… within an 8px border while windowed, using
+    `GetWindowRect` screen coordinates (independent of any client-rect cache). Maximized
+    returns no resize codes.
+  - `WM_EXITSIZEMOVE` / `WM_DPICHANGED` reassert corners + suppressed border and post the
+    true client size (deduped) plus `InvalidateRect`.
+  - `WM_SIZE` only touches DWM when `IsZoomed` actually flips, keeping snap / Win+Up in sync
+    without DWM churn during live resizes.
+  - `enforce_frameless` only sets `DWMWA_NCRENDERING_POLICY` when it actually strips caption
+    bits, instead of every 400ms pump tick.
+- **Verified:** maximize 1920x1032 → top drag → 0,200 1920x832 → second top drag →
+  0,300 1920x732; client rect matches window rect at every step; corners probe 2 → 1 → 2.
+
 ## Fixed this session: native rounded window and theme flyout
 - `platform::apply_window_corners` now picks DWMWCP_ROUND (2) while windowed/snapped and
   DWMWCP_DONOTROUND (1) while maximized. Verified with DwmGetWindowAttribute: 2 → 1 → 2
@@ -90,13 +113,15 @@
   rebuilt. Use `target\release\pane.exe` or a fresh debug build for tests.)
 
 ## Current build state
-- Release binary + installer rebuilt and installed (`Pane 5.0.0`) with the rounded-window,
-  theme-flyout, dual-tone and solid-mode changes. Installed exe is byte-identical to
-  `release/pane.exe` (sha256 `a7c3093c…`).
-- Startup poll (16 samples over 8s) shows `ICONIC False VISIBLE True` — no minimized launch.
+- Release binary + installer rebuilt and installed (`Pane 5.0.0`) with the resize-from-
+  maximized fix, rounded window, theme flyout, dual-tone themes, solid mode, pin reorder and
+  the Recycle Bin fixes. Installed exe is byte-identical to `release/pane.exe`
+  (sha256 `64d16001…`).
+- Startup poll: `ICONIC False VISIBLE True`.
 - Unit tests: **21 passed, 0 failed**.
-- Corner probe on the installed build: windowed `CORNER_PREF 2` (round), maximized `1`
-  (square), restored `2` — no square rim and no border.
+- Corner probe on the installed build: windowed `CORNER_PREF 2`, maximized `1`, restored `2`.
+- Installed-build resize trace: max 1920x1032 → top drag 1920x832 → second top drag
+  1920x732; client rect equals window rect at each step, content never clipped.
 - Debug hook: `PANE_OPEN_SETTINGS=1` opens the Appearance page at startup (debug builds).
 
 ## Important current user state
