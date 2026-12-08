@@ -3505,11 +3505,15 @@ export component MainWindow inherits Window {
     in-out property <length> send-to-menu-x: 0px;
     in-out property <length> send-to-menu-y: 0px;
     in-out property <bool> send-to-open: false;
+    in-out property <length> theme-menu-x: 0px;
+    in-out property <length> theme-menu-y: 0px;
+    in-out property <bool> theme-menu-open: false;
     // Tear down hover flyouts when the in-window context menu closes.
     changed ctx-visible => {
         if (!self.ctx-visible) {
             root.folder-view-open = false;
             root.send-to-open = false;
+            root.theme-menu-open = false;
         } else {
             root.clear-hover-info();
         }
@@ -3698,6 +3702,7 @@ export component MainWindow inherits Window {
         root.ctx-visible = false;
         root.folder-view-open = false;
         root.send-to-open = false;
+        root.theme-menu-open = false;
     }
 
     public function close-toolbar-menus() {
@@ -6331,8 +6336,9 @@ export component MainWindow inherits Window {
         }
     }
 
-    // The window is deliberately square (DWMWCP_DONOTROUND): no in-scene
-    // rounded shell rim, so the glass content reaches the frame edge cleanly.
+    // The window silhouette is DWM-owned: rounded while windowed, square while
+    // maximized. There is no in-scene rounded shell rim, so the glass content
+    // reaches the DWM-clipped frame edge cleanly.
 
     // ── Context menu: files/folders ─────────────────────────────────────
     // Rendered in-window rather than as a PopupWindow so hit-testing, mouse
@@ -6417,6 +6423,7 @@ export component MainWindow inherits Window {
                         hovered(hovering) => {
                             if (hovering) {
                                 root.send-to-open = false;
+                                root.theme-menu-open = false;
                                 root.folder-view-menu-x = ctx-card.x + ctx-card.width + 4px;
                                 if (root.folder-view-menu-x + 224px > root.width) {
                                     root.folder-view-menu-x = max(8px, ctx-card.x - 228px);
@@ -6441,6 +6448,7 @@ export component MainWindow inherits Window {
                         hovered(hovering) => {
                             if (hovering) {
                                 root.folder-view-open = false;
+                                root.theme-menu-open = false;
                                 root.send-to-menu-x = ctx-card.x + ctx-card.width + 4px;
                                 if (root.send-to-menu-x + 224px > root.width) {
                                     root.send-to-menu-x = max(8px, ctx-card.x - 228px);
@@ -6669,6 +6677,34 @@ export component MainWindow inherits Window {
                         icon: "settings";
                         clicked => { root.close-context-menu(); root.open-visibility(); }
                     }
+                    MenuDivider {}
+                    MenuItem {
+                        label: "Theme";
+                        icon: PaneTheme.dark ? "moon" : "sun";
+                        submenu: true;
+                        hovered(hovering) => {
+                            if (hovering) {
+                                root.folder-view-open = false;
+                                root.send-to-open = false;
+                                root.theme-menu-x = ctx-card.x + ctx-card.width + 4px;
+                                if (root.theme-menu-x + 224px > root.width) {
+                                    root.theme-menu-x = max(8px, ctx-card.x - 228px);
+                                }
+                                root.theme-menu-y = self.absolute-position.y - 6px;
+                                root.theme-menu-open = true;
+                            }
+                        }
+                        clicked => {
+                            root.folder-view-open = false;
+                            root.send-to-open = false;
+                            root.theme-menu-x = ctx-card.x + ctx-card.width + 4px;
+                            if (root.theme-menu-x + 224px > root.width) {
+                                root.theme-menu-x = max(8px, ctx-card.x - 228px);
+                            }
+                            root.theme-menu-y = self.absolute-position.y - 6px;
+                            root.theme-menu-open = true;
+                        }
+                    }
                 }
             }
         }
@@ -6797,6 +6833,90 @@ export component MainWindow inherits Window {
                     label: "Compress to ZIP";
                     icon: "export";
                     clicked => { root.close-context-menu(); root.compress-selection(); }
+                }
+            }
+    }
+
+    // ── Theme hover flyout (background context menu) ────────────────────
+    if (root.theme-menu-open) : Rectangle {
+        property <length> flyout-height: min(theme-menu-layout.preferred-height, root.height - 24px);
+
+        x: max(8px, min(root.theme-menu-x, root.width - 232px));
+        y: max(8px, min(root.theme-menu-y, root.height - self.flyout-height - 8px));
+        width: 224px;
+        height: self.flyout-height;
+        border-radius: 10px;
+        background: PaneTheme.glass-popup;
+        border-width: 1px;
+        border-color: PaneTheme.glass-border-strong;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: #0000008C;
+        drop-shadow-offset-y: 8px;
+        clip: true;
+
+        theme-menu-layout := VerticalLayout {
+                padding: 5px;
+                spacing: 1px;
+
+                Text {
+                    text: "THEME";
+                    color: PaneTheme.text-faint;
+                    font-size: (9px) * PaneTheme.text-scale;
+                    font-weight: 700;
+                    letter-spacing: 0.6px;
+                    height: 22px;
+                    vertical-alignment: center;
+                }
+                MenuItem {
+                    label: "Obsidian";
+                    icon: PaneTheme.preset == 0 ? "check" : "";
+                    clicked => { root.close-context-menu(); root.apply-theme-preset(0); }
+                }
+                MenuItem {
+                    label: "Graphite";
+                    icon: PaneTheme.preset == 1 ? "check" : "";
+                    clicked => { root.close-context-menu(); root.apply-theme-preset(1); }
+                }
+                MenuItem {
+                    label: "Honey";
+                    icon: PaneTheme.preset == 2 ? "check" : "";
+                    clicked => { root.close-context-menu(); root.apply-theme-preset(2); }
+                }
+                MenuItem {
+                    label: "Emerald";
+                    icon: PaneTheme.preset == 3 ? "check" : "";
+                    clicked => { root.close-context-menu(); root.apply-theme-preset(3); }
+                }
+                MenuItem {
+                    label: "Rose";
+                    icon: PaneTheme.preset == 4 ? "check" : "";
+                    clicked => { root.close-context-menu(); root.apply-theme-preset(4); }
+                }
+                MenuItem {
+                    label: "Frost";
+                    icon: PaneTheme.preset == 5 ? "check" : "";
+                    clicked => { root.close-context-menu(); root.apply-theme-preset(5); }
+                }
+                MenuItem {
+                    label: "Custom";
+                    icon: PaneTheme.preset == 6 ? "check" : "";
+                    clicked => { root.close-context-menu(); root.apply-theme-preset(6); }
+                }
+                MenuItem {
+                    label: "Emerald Gold";
+                    icon: PaneTheme.preset == 7 ? "check" : "";
+                    clicked => { root.close-context-menu(); root.apply-theme-preset(7); }
+                }
+                MenuItem {
+                    label: "Celestial Star";
+                    icon: PaneTheme.preset == 8 ? "check" : "";
+                    clicked => { root.close-context-menu(); root.apply-theme-preset(8); }
+                }
+                Rectangle { height: 1px; background: PaneTheme.border; }
+                MenuItem {
+                    label: PaneTheme.glass-enabled ? "Glass effects: on" : "Glass effects: off";
+                    icon: PaneTheme.glass-enabled ? "check" : "";
+                    clicked => { root.close-context-menu(); root.set-glass-enabled(!PaneTheme.glass-enabled); }
                 }
             }
     }

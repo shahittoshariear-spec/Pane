@@ -567,6 +567,15 @@ deployment machine if exact current numbers are required.
 
 ## Changelog
 
+- **2026-12-08 — Native rounded window, theme flyout, safer maximize transitions.** The
+  window now uses DWMWCP_ROUND while windowed or snapped and switches to square
+  (DWMWCP_DONOTROUND) when maximized, matching Explorer; the DWM border stays suppressed so
+  no square outline leaks through. Maximize/restore no longer rewrites the window style
+  mid-transition (attribute-only updates), which keeps drag-resize stable right after
+  leaving full screen, and corners/border are re-asserted on every size/DPI change. The
+  background right-click menu gains a **Theme** flyout listing every preset (including
+  Emerald Gold and Celestial Star) plus a **Glass effects** toggle.
+
 - **2026-12-08 — Dual-tone themes and a solid (glass-free) mode.** Added two living presets,
   **Emerald Gold** and **Celestial Star**, where a second partner accent drives gradients,
   aurora sweeps, selection states and the wash so the theme reads as two colours instead of

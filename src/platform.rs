@@ -217,7 +217,7 @@ pub fn apply_theme(hwnd: Option<HWND>, dark: bool) {
     };
     enforce_frameless(hwnd);
     unsafe {
-        apply_square_corners(hwnd);
+        apply_window_corners(hwnd);
         suppress_window_border(hwnd);
         apply_obsidian_glass(hwnd, dark);
         // Let Windows play its native scale-up + fade-in window reveal.
@@ -268,22 +268,28 @@ pub fn enforce_frameless(hwnd: HWND) {
         }
         // Re-assert after any frame change; DWM can reintroduce its square
         // 1px border when the window style or size is rewritten.
-        apply_square_corners(hwnd);
+        apply_window_corners(hwnd);
         suppress_window_border(hwnd);
     }
 }
 
-/// Forces the square window silhouette (DWMWCP_DONOTROUND).
+/// Matches Explorer's silhouette: rounded while windowed or snapped, square
+/// while maximized (touch and snap layouts expect the full work area).
 ///
-/// The frame is deliberately square for drag-resize stability; Windows resets
-/// this preference on some size/DPI transitions, so callers re-assert it.
-fn apply_square_corners(hwnd: HWND) {
-    let square: i32 = 1; // DWMWCP_DONOTROUND
+/// Windows resets this preference on some size/DPI transitions, so callers
+/// re-assert it after frame changes instead of setting it once.
+fn apply_window_corners(hwnd: HWND) {
+    let maximized = unsafe { IsZoomed(hwnd).as_bool() };
+    let preference: i32 = if maximized {
+        1 // DWMWCP_DONOTROUND
+    } else {
+        2 // DWMWCP_ROUND
+    };
     unsafe {
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWINDOWATTRIBUTE(DWMWA_WINDOW_CORNER_PREFERENCE),
-            &square as *const _ as *const c_void,
+            &preference as *const _ as *const c_void,
             std::mem::size_of::<i32>() as u32,
         );
     }
@@ -923,10 +929,10 @@ unsafe extern "system" fn forward_subclass_proc(
             }
         }
         // A live resize or a monitor DPI change makes DWM re-evaluate the
-        // frame; re-assert the square silhouette and the suppressed border so
-        // the gray 1px outline cannot come back mid-drag.
+        // frame; re-assert the silhouette and the suppressed border so the
+        // gray 1px outline cannot come back mid-drag.
         if msg == WM_SIZE || msg == WM_DPICHANGED {
-            apply_square_corners(hwnd);
+            apply_window_corners(hwnd);
             suppress_window_border(hwnd);
         }
         if msg == WM_COPYDATA {
@@ -980,7 +986,11 @@ pub fn toggle_maximize(hwnd: Option<HWND>) {
         unsafe {
             let maximized = IsZoomed(hwnd).as_bool();
             let _ = ShowWindow(hwnd, if maximized { SW_RESTORE } else { SW_MAXIMIZE });
-            enforce_frameless(hwnd);
+            // Only touch DWM attributes here. Rewriting the window style (as
+            // enforce_frameless does) during the maximize/restore transition
+            // can derail the following drag-resize, so leave style repair to
+            // the WM_SIZE handler and the periodic pump.
+            apply_window_corners(hwnd);
             suppress_window_border(hwnd);
         }
     }

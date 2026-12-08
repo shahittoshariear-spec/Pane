@@ -8,6 +8,19 @@
 - Repo: https://github.com/shahittoshariear-spec/Pane (release `v5.0.0`)
 - Installed copy: `C:\Users\shahi\AppData\Local\Programs\Pane\pane.exe`
 
+## Fixed this session: native rounded window and theme flyout
+- `platform::apply_window_corners` now picks DWMWCP_ROUND (2) while windowed/snapped and
+  DWMWCP_DONOTROUND (1) while maximized. Verified with DwmGetWindowAttribute: 2 → 1 → 2
+  across restore/maximize/restore. The suppressed DWM border is unchanged, so corners are
+  clean with no square rim.
+- `toggle_maximize` no longer calls `enforce_frameless` during the ShowWindow transition;
+  it only reasserts DWM attributes. Style repair stays in the WM_SIZE handler and the
+  periodic pump. Drag-resize from maximized still restores and resizes correctly
+  (1920x1032 max → 1370x632 after an edge drag).
+- Background context menu gains a **Theme** flyout: all eight presets with a check on the
+  active one, plus a Glass effects on/off row. Verified applying Emerald Gold from the
+  flyout persists `theme_preset: 7` and closes the menus.
+
 ## Fixed this session: dual-tone themes and solid mode
 - New presets **7 Emerald Gold** and **8 Celestial Star** in `ui/theme.slint` and the
   Appearance cards. `accent-2` is an explicit partner colour for these presets and drives
@@ -77,12 +90,14 @@
   rebuilt. Use `target\release\pane.exe` or a fresh debug build for tests.)
 
 ## Current build state
-- Release binary + installer rebuilt and installed (`Pane 5.0.0`) with dual-tone presets,
-  the Glass effects switch, the square-frame, pin-reorder and Recycle Bin fixes. Installed
-  exe is byte-identical to `release/pane.exe` (sha256 `d11d1dec…`).
+- Release binary + installer rebuilt and installed (`Pane 5.0.0`) with the rounded-window,
+  theme-flyout, dual-tone and solid-mode changes. Installed exe is byte-identical to
+  `release/pane.exe` (sha256 `a7c3093c…`).
 - Startup poll (16 samples over 8s) shows `ICONIC False VISIBLE True` — no minimized launch.
 - Unit tests: **21 passed, 0 failed**.
-- Final frame capture: square corners on all four edges, no 1px rim/sheen line.
+- Corner probe on the installed build: windowed `CORNER_PREF 2` (round), maximized `1`
+  (square), restored `2` — no square rim and no border.
+- Debug hook: `PANE_OPEN_SETTINGS=1` opens the Appearance page at startup (debug builds).
 
 ## Important current user state
 - `.local/pane_settings.json` **and** the installed settings have `start_minimized: false`.
