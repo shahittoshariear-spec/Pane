@@ -674,6 +674,12 @@ impl App {
         // Show the shell immediately. Entrance motion lives on the content
         // layer; the window itself is never hidden behind a delayed timer.
         self.ui.set_app_ready(true);
+
+        // Debug-only state hook for UI verification without synthetic clicks.
+        #[cfg(debug_assertions)]
+        if std::env::var_os("PANE_OPEN_RECYCLE").is_some() {
+            self.open_recycle_bin();
+        }
     }
 
     fn save_session(&self) {
@@ -738,12 +744,11 @@ impl App {
                 }
                 .into(),
                 removable: true,
+                pin_index: -1,
             });
         }
-        for pin in &self.settings.pins {
-            if !seen.insert(pin.clone()) {
-                continue;
-            }
+        let pins = self.visible_quick_pins();
+        for (index, pin) in pins.iter().enumerate() {
             quick.push(SidebarItem {
                 label: display_name(pin).into(),
                 path: pin.to_string_lossy().as_ref().into(),
@@ -756,8 +761,10 @@ impl App {
                     "file".into()
                 },
                 removable: true,
+                pin_index: index as i32,
             });
         }
+        self.ui.set_pin_count(pins.len() as i32);
         quick.push(SidebarItem {
             label: "Recycle Bin".into(),
             path: RECYCLE_BIN_PATH.into(),
@@ -766,6 +773,7 @@ impl App {
             current: false,
             icon: "recycle".into(),
             removable: false,
+            pin_index: -1,
         });
         self.quick_model.set_vec(quick);
 
@@ -3433,6 +3441,46 @@ impl App {
         self.push_models();
     }
 
+    /// Pins actually rendered in Quick Access, in display order.
+    fn visible_quick_pins(&self) -> Vec<PathBuf> {
+        let mut seen: HashSet<PathBuf> = self.quick.iter().map(|item| item.path.clone()).collect();
+        let mut out = Vec::new();
+        for pin in &self.settings.pins {
+            if seen.insert(pin.clone()) {
+                out.push(pin.clone());
+            }
+        }
+        out
+    }
+
+    fn reorder_pins(&mut self, from: i32, to: i32) {
+        let mut displayed = self.visible_quick_pins();
+        let len = displayed.len();
+        if len < 2 {
+            return;
+        }
+        let from = from.clamp(0, len as i32 - 1) as usize;
+        let to = to.clamp(0, len as i32 - 1) as usize;
+        if from == to {
+            return;
+        }
+        let moved = displayed.remove(from);
+        displayed.insert(to, moved);
+        // Keep pins that are not rendered (duplicates of built-in rows) intact.
+        let displayed_set: HashSet<&PathBuf> = displayed.iter().collect();
+        let mut hidden: Vec<PathBuf> = self
+            .settings
+            .pins
+            .iter()
+            .filter(|pin| !displayed_set.contains(pin))
+            .cloned()
+            .collect();
+        displayed.append(&mut hidden);
+        self.settings.pins = displayed;
+        self.save_settings();
+        self.push_models();
+    }
+
     fn remove_quick(&mut self, path: String) {
         if path == RECYCLE_BIN_PATH {
             return;
@@ -4535,6 +4583,8 @@ impl App {
     // ── Sidebar ───────────────────────────────────────────────────────────
 
     fn sidebar_open(&mut self, path: String, new_tab: bool) {
+        #[cfg(debug_assertions)]
+        eprintln!("sidebar_open: {path}");
         if path == RECYCLE_BIN_PATH {
             self.open_recycle_bin();
             return;
@@ -5576,6 +5626,14 @@ fn install_callbacks(app: &Rc<RefCell<App>>) {
         ui.on_move_pin(move |path, delta| {
             if let Some(app) = weak.upgrade() {
                 app.borrow_mut().move_pin(path.to_string(), delta);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_reorder_pin(move |from, to| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().reorder_pins(from, to);
             }
         });
     }

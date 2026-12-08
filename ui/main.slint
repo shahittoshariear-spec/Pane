@@ -59,6 +59,8 @@ export struct SidebarItem {
     current: bool,
     icon: string,
     removable: bool,
+    // Index within the pinned Quick Access sublist; -1 for built-in rows.
+    pin-index: int,
 }
 
 export struct DriveRow {
@@ -1438,10 +1440,14 @@ component TabView inherits Rectangle {
 
 component SidebarRow inherits Rectangle {
     in property <SidebarItem> item;
+    in property <bool> dragging: false;
     pure callback can-drop-here(string, data-transfer) -> bool;
     callback perform-drop(string, data-transfer, bool);
     callback clicked;
     callback context(length, length);
+    callback pin-drag-start(int, length);
+    callback pin-drag-move(length);
+    callback pin-drag-end(length);
 
     property <string> icon-name: root.item.icon != "" ? root.item.icon
         : (root.item.pinned && !root.item.is-dir ? "file" : "folder");
@@ -1456,6 +1462,8 @@ component SidebarRow inherits Rectangle {
         : (sidebar-drop.has-drag ? PaneTheme.accent : transparent);
     transform-scale-x: sidebar-drop.has-drag ? 1.015 : (ta.pressed ? 0.985 : 1.0);
     transform-scale-y: sidebar-drop.has-drag ? 1.015 : (ta.pressed ? 0.985 : 1.0);
+    opacity: root.dragging ? 0.45 : 1.0;
+    animate opacity { duration: 120ms * PaneTheme.animation-scale; easing: ease-out; }
     animate transform-scale-x { duration: 120ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     animate transform-scale-y { duration: 120ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     animate background { duration: 120ms * PaneTheme.animation-scale; easing: cubic-bezier(0.16, 1, 0.3, 1); }
@@ -1527,6 +1535,17 @@ component SidebarRow inherits Rectangle {
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
                 root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+            if (root.item.pinned) {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    root.pin-drag-start(root.item.pin-index, self.absolute-position.y + self.mouse-y);
+                }
+                if (event.kind == PointerEventKind.move && self.pressed) {
+                    root.pin-drag-move(self.absolute-position.y + self.mouse-y);
+                }
+                if (event.kind == PointerEventKind.up) {
+                    root.pin-drag-end(self.absolute-position.y + self.mouse-y);
+                }
             }
         }
     }
@@ -3283,12 +3302,21 @@ export component MainWindow inherits Window {
     property <bool> recycle-born: false;
     property <length> recycle-panel-width: min(780px, root.width - 40px);
     property <length> recycle-panel-height: min(580px, root.height - 40px);
+    // Quick Access pin dragging: the pinned rows are contiguous, so the row
+    // delta is all that is needed to compute the insertion index.
+    in property <int> pin-count: 0;
+    property <int> pin-drag-source: -1;
+    property <bool> pin-drag-active: false;
+    property <length> pin-drag-start-y: 0px;
     changed recycle-open => {
         if (self.recycle-open) {
             self.recycle-x = max(8px, (root.width - self.recycle-panel-width) / 2);
             self.recycle-y = max(8px, (root.height - self.recycle-panel-height) / 2);
+            self.recycle-born = false;
+            // Defer the entrance so the freshly created panel paints at its
+            // start state instead of depending on element init ordering.
+            recycle-reveal.start();
         }
-        self.recycle-born = false;
     }
 
     // Chrome state
@@ -3343,6 +3371,14 @@ export component MainWindow inherits Window {
         interval: 9s;
         running: root.app-ready;
         triggered => { root.ambient-breathe = !root.ambient-breathe; }
+    }
+    recycle-reveal := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            recycle-reveal.stop();
+            root.recycle-born = true;
+        }
     }
     property <int> zoom-percent: round(PaneTheme.ui-zoom * 100);
     in-out property <length> details-width: 296px;
@@ -3583,6 +3619,7 @@ export component MainWindow inherits Window {
     callback extract-with-refract(int);
     callback compress-with-refract();
     callback recycle-close();
+    callback reorder-pin(int, int);
     callback recycle-refresh();
     callback recycle-restore(int);
     callback recycle-delete(int);
@@ -3807,6 +3844,31 @@ export component MainWindow inherits Window {
         ripple-clear.stop();
         root.ripple-active = false;
         ripple-arm.start();
+    }
+
+    function pin-grab(index: int, y: length) {
+        root.pin-drag-source = index;
+        root.pin-drag-start-y = y;
+        root.pin-drag-active = false;
+    }
+
+    function pin-drag(y: length) {
+        if (root.pin-drag-source >= 0 && abs(y - root.pin-drag-start-y) > 6px) {
+            root.pin-drag-active = true;
+        }
+    }
+
+    function pin-drop(y: length) {
+        if (root.pin-drag-source >= 0 && root.pin-drag-active && root.pin-count > 1) {
+            // Quick Access rows are 30px tall with 1px spacing.
+            let steps = round((y - root.pin-drag-start-y) / 31px);
+            let target = max(0, min(root.pin-count - 1, root.pin-drag-source + steps));
+            if (target != root.pin-drag-source) {
+                root.reorder-pin(root.pin-drag-source, target);
+            }
+        }
+        root.pin-drag-source = -1;
+        root.pin-drag-active = false;
     }
 
     ripple-arm := Timer {
@@ -4173,12 +4235,13 @@ export component MainWindow inherits Window {
                 animate background { duration: 150ms * PaneTheme.animation-scale; easing: ease-out; }
 
                 // Row 1 is intentionally rimless at the window edge; the
-                // rounded DWM/Acrylic boundary is the only outline.
+                // square frame is the only outline. The sheen bleeds to the
+                // edge so no darker 1px strip can read as a border.
                 Rectangle {
-                    x: 1px;
-                    y: 1px;
-                    width: parent.width - 2px;
-                    height: parent.height - 2px;
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
                     background: PaneTheme.chrome-sheen;
                 }
 
@@ -4298,12 +4361,12 @@ export component MainWindow inherits Window {
 
                 // No full-width top rim: the titlebar's bottom border already
                 // separates the two chrome rows without a gray line above the
-                // search pill.
+                // search pill. The sheen reaches the square frame edge.
                 Rectangle {
-                    x: 1px;
-                    y: 1px;
-                    width: parent.width - 2px;
-                    height: parent.height - 2px;
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
                     background: PaneTheme.chrome-sheen;
                 }
 
@@ -4980,9 +5043,13 @@ export component MainWindow inherits Window {
                             }
                             for item in root.quick-items : SidebarRow {
                                 item: item;
+                                dragging: root.pin-drag-active && item.pin-index == root.pin-drag-source;
                                 can-drop-here(dest, data) => { return root.can-drop-on(dest, data); }
                                 perform-drop(dest, data, copy) => { root.perform-drop(dest, data, copy); }
                                 clicked => { root.sidebar-open(item.path, false); }
+                                pin-drag-start(index, y) => { root.pin-grab(index, y); }
+                                pin-drag-move(y) => { root.pin-drag(y); }
+                                pin-drag-end(y) => { root.pin-drop(y); }
                                 context(x, y) => {
                                     root.sidebar-ctx-x = x;
                                     root.sidebar-ctx-y = y;
@@ -6258,17 +6325,8 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Thin specular shell rim, matching the reference frosted pane.
-    Rectangle {
-        x: 0;
-        y: 0;
-        width: 100%;
-        height: 100%;
-        border-width: 1px;
-        border-radius: 14px;
-        border-color: PaneTheme.glass-border;
-        background: transparent;
-    }
+    // The window is deliberately square (DWMWCP_DONOTROUND): no in-scene
+    // rounded shell rim, so the glass content reaches the frame edge cleanly.
 
     // ── Context menu: files/folders ─────────────────────────────────────
     // Rendered in-window rather than as a PopupWindow so hit-testing, mouse

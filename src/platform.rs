@@ -50,8 +50,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_RESTORE, SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW,
     SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, WINDOWPLACEMENT, WM_CLOSE, WM_COPYDATA, WM_GETMINMAXINFO, WM_SETICON,
-    WS_CAPTION, WS_SYSMENU,
+    SystemParametersInfoW, WINDOWPLACEMENT, WM_CLOSE, WM_COPYDATA, WM_DPICHANGED, WM_GETMINMAXINFO,
+    WM_SETICON, WM_SIZE, WS_CAPTION, WS_SYSMENU,
 };
 
 use windows::core::{PCSTR, PCWSTR};
@@ -217,13 +217,7 @@ pub fn apply_theme(hwnd: Option<HWND>, dark: bool) {
     };
     enforce_frameless(hwnd);
     unsafe {
-        let rounded: i32 = 1; // DWMWCP_DONOTROUND: square edges for Windows compatibility
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWINDOWATTRIBUTE(DWMWA_WINDOW_CORNER_PREFERENCE),
-            &rounded as *const _ as *const c_void,
-            std::mem::size_of::<i32>() as u32,
-        );
+        apply_square_corners(hwnd);
         suppress_window_border(hwnd);
         apply_obsidian_glass(hwnd, dark);
         // Let Windows play its native scale-up + fade-in window reveal.
@@ -271,10 +265,27 @@ pub fn enforce_frameless(hwnd: HWND) {
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
-            // Re-assert after the frame change; DWM can reintroduce its
-            // square 1px border when the window style is rewritten.
-            suppress_window_border(hwnd);
         }
+        // Re-assert after any frame change; DWM can reintroduce its square
+        // 1px border when the window style or size is rewritten.
+        apply_square_corners(hwnd);
+        suppress_window_border(hwnd);
+    }
+}
+
+/// Forces the square window silhouette (DWMWCP_DONOTROUND).
+///
+/// The frame is deliberately square for drag-resize stability; Windows resets
+/// this preference on some size/DPI transitions, so callers re-assert it.
+fn apply_square_corners(hwnd: HWND) {
+    let square: i32 = 1; // DWMWCP_DONOTROUND
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWINDOWATTRIBUTE(DWMWA_WINDOW_CORNER_PREFERENCE),
+            &square as *const _ as *const c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
     }
 }
 
@@ -910,6 +921,13 @@ unsafe extern "system" fn forward_subclass_proc(
                 mmi.ptMaxSize.x = info.rcWork.right - info.rcWork.left;
                 mmi.ptMaxSize.y = info.rcWork.bottom - info.rcWork.top;
             }
+        }
+        // A live resize or a monitor DPI change makes DWM re-evaluate the
+        // frame; re-assert the square silhouette and the suppressed border so
+        // the gray 1px outline cannot come back mid-drag.
+        if msg == WM_SIZE || msg == WM_DPICHANGED {
+            apply_square_corners(hwnd);
+            suppress_window_border(hwnd);
         }
         if msg == WM_COPYDATA {
             let data = &*(lparam.0 as *const COPYDATASTRUCT);

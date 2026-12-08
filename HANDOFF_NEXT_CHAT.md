@@ -8,6 +8,34 @@
 - Repo: https://github.com/shahittoshariear-spec/Pane (release `v5.0.0`)
 - Installed copy: `C:\Users\shahi\AppData\Local\Programs\Pane\pane.exe`
 
+## Fixed this session: square frame, pin reorder, Recycle Bin
+### Corners / outlines
+- The remaining "rounded corners with square outlines" came from a **root-level Rectangle
+  with `border-radius: 14px`** ("specular shell rim") drawn over the whole window. The
+  window itself is square (`DWMWCP_DONOTROUND`), so the arc read as an outline. The rim was
+  removed, and the titlebar/command-bar `chrome-sheen` rectangles now bleed to the frame
+  edge (no 1px darker strip).
+- `platform::enforce_frameless` now always re-suppresses the DWM border, and the subclass
+  handler re-asserts square corners + no border on `WM_SIZE` and `WM_DPICHANGED`, so the
+  outline cannot return during/after a manual resize.
+
+### Quick Access pin reordering
+- Dragging a pinned Quick Access row vertically reorders it. `SidebarItem` carries a
+  `pin-index`, the row reports pointer events to MainWindow, and `reorder-pins(from, to)`
+  moves the pin in `settings.pins` and persists the order. The dragged row dims; a plain
+  click still navigates.
+- Verified with a real PostMessage drag: settings went `[Games, Personal Code]` →
+  `[Personal Code, Games]` and the sidebar re-rendered in the new order.
+
+### Recycle Bin
+- Verified that the panel lists items (104 items / 21.9 GB on this machine) and opens on a
+  real sidebar click (`sidebar_open: shell:RecycleBinFolder` in the debug log).
+- The entrance no longer depends on element `init` ordering: `changed recycle-open` sets
+  `recycle-born = false` and starts a 16ms timer that sets it true, so the panel cannot be
+  created with opacity 0.
+- Debug hook: run the **debug** build with `PANE_OPEN_RECYCLE=1` to open the bin at startup
+  (compiled out of release). Debug builds also print `sidebar_open: <path>` to stderr.
+
 ## Fixed this session: "Pane isn't starting" with Start minimized on
 ### Root cause
 - Pane has **no tray icon**. With `start_minimized: true`, every launch opened only as a
@@ -76,6 +104,8 @@
 - Root `issue*.png` screenshots: keep, they are gitignored but user-owned.
 
 ## Suggested next steps
-1. Confirm with the user that Pane now always opens visibly.
-2. If tray behavior is ever wanted, implement a real tray icon + preload first.
-3. Feature work: run `cargo test`, rebuild both profiles, reinstall via Inno Setup.
+1. Confirm with the user that the window is square, pins drag, and the Recycle Bin opens.
+2. If restore/delete fails for a specific item, inspect its `$I`/`$R` pair under
+   `C:\$Recycle.Bin\<SID>` — restore refuses when the original path already exists.
+3. If tray behavior is ever wanted, implement a real tray icon + preload first.
+4. Feature work: run `cargo test`, rebuild both profiles, reinstall via Inno Setup.

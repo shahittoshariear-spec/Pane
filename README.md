@@ -567,6 +567,15 @@ deployment machine if exact current numbers are required.
 
 ## Changelog
 
+- **2026-12-08 — Square glass edge, draggable pins, reliable Recycle Bin.** Removed the
+  root glass rim whose 14px radius drew rounded arcs over the square window, and let the
+  titlebar/command-bar sheen bleed to the frame edge so no 1px strip reads as an outline.
+  The square corner preference and suppressed DWM border are re-asserted on `WM_SIZE` and
+  DPI changes, so the frame stays clean during and after manual resizes. Quick Access pins
+  can be dragged up/down to reorder them; the order persists in settings and a normal click
+  still navigates. The Recycle Bin panel entrance is timer-driven instead of relying on
+  element init ordering, so it always opens visibly.
+
 - **2026-12-08 — Start-minimized removed; Pane always opens visibly.** The option made
   launches look like a crash: Pane has no tray icon, so a minimized start left only a
   taskbar entry. Startup now ignores `start_minimized`, the first-run wizard and System
