@@ -64,9 +64,11 @@
   rebuilt. Use `target\release\pane.exe` or a fresh debug build for tests.)
 
 ## Current build state
-- Release binary + installer built and installed (`Pane 5.0.0`), both after the fix.
-- `cargo test`: 21 passed (unchanged by this fix).
-- Debug profile is rebuilt via `scripts/build.ps1` after the fix.
+- Release binary + installer rebuilt and installed (`Pane 5.0.0`) with the square-frame,
+  pin-reorder, and Recycle Bin fixes. Installed exe is byte-identical to `release/pane.exe`.
+- Startup poll (16 samples over 8s) shows `ICONIC False VISIBLE True` — no minimized launch.
+- Unit tests: **21 passed, 0 failed** after the square-frame/pin/Recycle Bin changes.
+- Final frame capture: square corners on all four edges, no 1px rim/sheen line.
 
 ## Important current user state
 - `.local/pane_settings.json` **and** the installed settings have `start_minimized: false`.
