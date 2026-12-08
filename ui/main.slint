@@ -1050,6 +1050,7 @@ component SettingsNavItem inherits Rectangle {
 component ThemeCard inherits Rectangle {
     in property <string> name;
     in property <color> accent;
+    in property <color> accent-2: root.accent;
     in property <bool> selected: false;
     callback clicked;
 
@@ -1069,12 +1070,13 @@ component ThemeCard inherits Rectangle {
         alignment: start;
 
         // Miniature window preview: frosted shell, sidebar strip, content cards.
+        // Dual-tone presets blend their two accents across the miniature.
         Rectangle {
             height: 42px;
             border-radius: 7px;
-            background: @linear-gradient(180deg, root.accent.with-alpha(0.26) 0%, root.accent.with-alpha(0.08) 100%);
+            background: @linear-gradient(120deg, root.accent.with-alpha(0.34) 0%, root.accent-2.with-alpha(0.22) 100%);
             border-width: 1px;
-            border-color: root.accent.with-alpha(0.35);
+            border-color: root.accent.with-alpha(0.40);
             clip: true;
 
             HorizontalLayout {
@@ -1084,7 +1086,7 @@ component ThemeCard inherits Rectangle {
                     width: 15px;
                     height: 100%;
                     border-radius: 3px;
-                    background: root.accent.with-alpha(0.24);
+                    background: root.accent-2.with-alpha(0.26);
                 }
                 VerticalLayout {
                     spacing: 4px;
@@ -1092,13 +1094,13 @@ component ThemeCard inherits Rectangle {
                         height: 5px;
                         width: 62%;
                         border-radius: 2px;
-                        background: root.accent.with-alpha(0.65);
+                        background: @linear-gradient(90deg, root.accent 0%, root.accent-2 100%);
                     }
                     HorizontalLayout {
                         spacing: 3px;
-                        Rectangle { width: 12px; height: 13px; border-radius: 2px; background: root.accent.with-alpha(0.55); }
-                        Rectangle { width: 12px; height: 13px; border-radius: 2px; background: root.accent.with-alpha(0.42); }
-                        Rectangle { width: 12px; height: 13px; border-radius: 2px; background: root.accent.with-alpha(0.30); }
+                        Rectangle { width: 12px; height: 13px; border-radius: 2px; background: root.accent.with-alpha(0.60); }
+                        Rectangle { width: 12px; height: 13px; border-radius: 2px; background: root.accent-2.with-alpha(0.55); }
+                        Rectangle { width: 12px; height: 13px; border-radius: 2px; background: root.accent.with-alpha(0.32); }
                         Rectangle { horizontal-stretch: 1; }
                     }
                 }
@@ -3652,6 +3654,7 @@ export component MainWindow inherits Window {
     callback open-settings();
     callback close-settings();
     callback apply-theme-preset(int);
+    callback set-glass-enabled(bool);
     callback apply-custom-theme(int);
     callback create-custom-theme(string, color, color);
     callback delete-custom-theme(int);
@@ -3937,7 +3940,10 @@ export component MainWindow inherits Window {
             // read as accidental dark spots. The color capture is the primary
             // Apple-style blur layer, with just a trace of the live desktop
             // bleeding through the remaining alpha.
-            opacity: PaneTheme.dark ? 0.92 : 0.86;
+            // The captured desktop only feeds the glass material; solid themes
+            // use the opaque canvas instead.
+            opacity: PaneTheme.glass-enabled ? (PaneTheme.dark ? 0.92 : 0.86) : 0.0;
+            animate opacity { duration: 260ms * PaneTheme.animation-scale; easing: ease-out; }
         }
 
         // Broad tint wash. It lifts the darkest parts of the captured desktop into
@@ -3960,7 +3966,7 @@ export component MainWindow inherits Window {
             height: 100%;
             background: PaneTheme.dark ? #00000005 : #FFFFFF1F;
         }
-        // Preset wash (Honey/Graphite/Emerald/Rose/Frost/Custom).
+        // Preset wash (all eight presets, including the dual-tone ones).
         Rectangle {
             x: 0;
             y: 0;
@@ -8107,7 +8113,7 @@ export component MainWindow inherits Window {
                                     font-weight: 700;
                                 }
                                 Text {
-                                    text: "Choose a glass material. Theme changes sweep across the UI as a droplet.";
+                                    text: "Choose a dual-tone glass preset or turn glass off for solid, opaque panels. Theme changes sweep across the UI as a droplet.";
                                     color: PaneTheme.text-muted;
                                     font-size: (12.5px) * PaneTheme.text-scale;
                                     wrap: word-wrap;
@@ -8166,6 +8172,36 @@ export component MainWindow inherits Window {
                                         clicked => {
                                             root.pulse-visual(self.absolute-position.x + self.width / 2, self.absolute-position.y + self.height / 2, self.accent);
                                             root.apply-theme-preset(5);
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ThemeCard {
+                                        name: "Emerald Gold"; accent: #2FE08B; accent-2: #FFD166; selected: PaneTheme.preset == 7;
+                                        clicked => {
+                                            root.pulse-visual(self.absolute-position.x + self.width / 2, self.absolute-position.y + self.height / 2, self.accent);
+                                            root.apply-theme-preset(7);
+                                        }
+                                    }
+                                    ThemeCard {
+                                        name: "Celestial Star"; accent: #9C8CFF; accent-2: #6FE7FF; selected: PaneTheme.preset == 8;
+                                        clicked => {
+                                            root.pulse-visual(self.absolute-position.x + self.width / 2, self.absolute-position.y + self.height / 2, self.accent);
+                                            root.apply-theme-preset(8);
+                                        }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+
+                                SwitchRow {
+                                    label: "Glass effects";
+                                    description: "Live frosted translucency over the desktop. Turn off for solid, opaque panels.";
+                                    checked: PaneTheme.glass-enabled;
+                                    toggled(value) => {
+                                        if (value != PaneTheme.glass-enabled) {
+                                            root.pulse-visual(self.absolute-position.x + self.width / 2, self.absolute-position.y + self.height / 2, PaneTheme.accent);
+                                            root.set-glass-enabled(value);
                                         }
                                     }
                                 }

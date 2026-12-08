@@ -595,6 +595,9 @@ impl App {
         app.ui.global::<PaneTheme>().set_dark(app.settings.dark);
         app.ui
             .global::<PaneTheme>()
+            .set_glass_enabled(app.settings.glass_effects);
+        app.ui
+            .global::<PaneTheme>()
             .set_preset(app.settings.theme_preset);
         app.ui
             .global::<PaneTheme>()
@@ -679,6 +682,10 @@ impl App {
         #[cfg(debug_assertions)]
         if std::env::var_os("PANE_OPEN_RECYCLE").is_some() {
             self.open_recycle_bin();
+        }
+        #[cfg(debug_assertions)]
+        if std::env::var_os("PANE_OPEN_SETTINGS").is_some() {
+            self.open_settings();
         }
     }
 
@@ -3837,10 +3844,24 @@ impl App {
     }
 
     fn apply_theme_preset(&mut self, preset: i32) {
-        let preset = preset.clamp(0, 5);
+        let preset = preset.clamp(0, 8);
         self.settings.theme_preset = preset;
         self.ui.global::<PaneTheme>().set_preset(preset);
         self.save_settings();
+    }
+
+    fn set_glass_enabled(&mut self, enabled: bool) {
+        self.settings.glass_effects = enabled;
+        self.ui.global::<PaneTheme>().set_glass_enabled(enabled);
+        self.save_settings();
+        self.set_info(
+            if enabled {
+                "Glass effects enabled"
+            } else {
+                "Solid theme enabled"
+            }
+            .into(),
+        );
     }
 
     fn apply_custom_theme(&mut self, index: i32) {
@@ -5762,6 +5783,14 @@ fn install_callbacks(app: &Rc<RefCell<App>>) {
         ui.on_apply_theme_preset(move |preset| {
             if let Some(app) = weak.upgrade() {
                 app.borrow_mut().apply_theme_preset(preset);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_set_glass_enabled(move |enabled| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().set_glass_enabled(enabled);
             }
         });
     }

@@ -567,6 +567,14 @@ deployment machine if exact current numbers are required.
 
 ## Changelog
 
+- **2026-12-08 — Dual-tone themes and a solid (glass-free) mode.** Added two living presets,
+  **Emerald Gold** and **Celestial Star**, where a second partner accent drives gradients,
+  aurora sweeps, selection states and the wash so the theme reads as two colours instead of
+  one. Added a **Glass effects** switch in Appearance: turning it off swaps every glass token
+  for an opaque solid ramp (canvas, chrome, cards, popovers, surfaces), hides the captured
+  desktop layer, and boosts the accent wash so solid themes stay vivid. The preference is
+  persisted as `glass_effects` in settings.
+
 - **2026-12-08 — Square glass edge, draggable pins, reliable Recycle Bin.** Removed the
   root glass rim whose 14px radius drew rounded arcs over the square window, and let the
   titlebar/command-bar sheen bleed to the frame edge so no 1px strip reads as an outline.

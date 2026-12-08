@@ -60,8 +60,11 @@ pub struct Settings {
     pub details_width: f32,
     /// Contextual selection toolbar: 0 full labels, 1 icons only, 2 hidden.
     pub selection_bar_mode: i32,
-    /// 0 Obsidian, 1 Graphite, 2 Honey, 3 Emerald, 4 Rose, 5 Frost, 6 Custom.
+    /// 0 Obsidian, 1 Graphite, 2 Honey, 3 Emerald, 4 Rose, 5 Frost, 6 Custom,
+    /// 7 Emerald Gold, 8 Celestial Star.
     pub theme_preset: i32,
+    /// Live frosted translucency. Off = solid opaque theme surfaces.
+    pub glass_effects: bool,
     pub custom_accent: String,
     /// Overall theme tint for custom themes (accent is separate).
     pub custom_base: String,
@@ -92,6 +95,7 @@ impl Default for Settings {
             details_width: 296.0,
             selection_bar_mode: 1,
             theme_preset: 0,
+            glass_effects: true,
             custom_accent: "#0A84FF".into(),
             custom_base: "#0A84FF".into(),
             custom_base_preset: 0,
@@ -172,7 +176,8 @@ impl Settings {
             "ui_zoom": self.ui_zoom.clamp(0.85, 1.5),
             "details_width": self.details_width.clamp(240.0, 500.0),
             "selection_bar_mode": self.selection_bar_mode.clamp(0, 2),
-            "theme_preset": self.theme_preset.clamp(0, 6),
+            "theme_preset": self.theme_preset.clamp(0, 8),
+            "glass_effects": self.glass_effects,
             "custom_accent": self.custom_accent,
             "custom_base": self.custom_base,
             "custom_base_preset": self.custom_base_preset.clamp(0, 5),
@@ -237,8 +242,9 @@ impl Settings {
         settings.theme_preset = object
             .get("theme_preset")
             .and_then(Value::as_i64)
-            .map(|preset| (preset as i32).clamp(0, 6))
+            .map(|preset| (preset as i32).clamp(0, 8))
             .unwrap_or(settings.theme_preset);
+        settings.glass_effects = bool_of(object, "glass_effects").unwrap_or(settings.glass_effects);
         if let Some(accent) = object.get("custom_accent").and_then(Value::as_str) {
             if is_hex_color(accent) {
                 settings.custom_accent = accent.to_string();
@@ -443,6 +449,7 @@ mod tests {
             details_width: 410.0,
             selection_bar_mode: 2,
             theme_preset: 2,
+            glass_effects: false,
             custom_accent: "#FFB340".into(),
             custom_base: "#2A1A05".into(),
             custom_base_preset: 4,
@@ -472,6 +479,7 @@ mod tests {
         assert_eq!(parsed.ui_zoom, 1.5);
         assert_eq!(parsed.details_width, 500.0);
         assert_eq!(parsed.selection_bar_mode, 2);
+        assert!(parsed.glass_effects);
         assert!(parsed.dark);
     }
 

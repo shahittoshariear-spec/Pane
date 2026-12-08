@@ -8,6 +8,19 @@
 - Repo: https://github.com/shahittoshariear-spec/Pane (release `v5.0.0`)
 - Installed copy: `C:\Users\shahi\AppData\Local\Programs\Pane\pane.exe`
 
+## Fixed this session: dual-tone themes and solid mode
+- New presets **7 Emerald Gold** and **8 Celestial Star** in `ui/theme.slint` and the
+  Appearance cards. `accent-2` is an explicit partner colour for these presets and drives
+  `accent-gradient`, `theme-wash`, aurora layers and selection states; each card preview is a
+  two-tone miniature.
+- `PaneTheme.glass-enabled` (persisted as `glass_effects`) swaps `GlassTokens` to opaque
+  solid fills, hides the captured desktop image, and strengthens the wash. Toggle lives in
+  Settings → Appearance; `theme_preset` clamps are now 0..8.
+- Debug hook: `PANE_OPEN_SETTINGS=1` opens the Appearance page at startup (debug builds).
+- Verified in the debug build: Emerald Gold (green/gold), Celestial Star + glass off
+  (violet/cyan on a solid canvas), the switch persists, and clicking a theme card saves the
+  preset.
+
 ## Fixed this session: square frame, pin reorder, Recycle Bin
 ### Corners / outlines
 - The remaining "rounded corners with square outlines" came from a **root-level Rectangle
@@ -64,10 +77,11 @@
   rebuilt. Use `target\release\pane.exe` or a fresh debug build for tests.)
 
 ## Current build state
-- Release binary + installer rebuilt and installed (`Pane 5.0.0`) with the square-frame,
-  pin-reorder, and Recycle Bin fixes. Installed exe is byte-identical to `release/pane.exe`.
+- Release binary + installer rebuilt and installed (`Pane 5.0.0`) with dual-tone presets,
+  the Glass effects switch, the square-frame, pin-reorder and Recycle Bin fixes. Installed
+  exe is byte-identical to `release/pane.exe` (sha256 `d11d1dec…`).
 - Startup poll (16 samples over 8s) shows `ICONIC False VISIBLE True` — no minimized launch.
-- Unit tests: **21 passed, 0 failed** after the square-frame/pin/Recycle Bin changes.
+- Unit tests: **21 passed, 0 failed**.
 - Final frame capture: square corners on all four edges, no 1px rim/sheen line.
 
 ## Important current user state
@@ -106,7 +120,7 @@
 - Root `issue*.png` screenshots: keep, they are gitignored but user-owned.
 
 ## Suggested next steps
-1. Confirm with the user that the window is square, pins drag, and the Recycle Bin opens.
+1. Confirm with the user that the new presets and the Glass effects switch feel right.
 2. If restore/delete fails for a specific item, inspect its `$I`/`$R` pair under
    `C:\$Recycle.Bin\<SID>` — restore refuses when the original path already exists.
 3. If tray behavior is ever wanted, implement a real tray icon + preload first.
