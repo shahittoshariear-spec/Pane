@@ -73,6 +73,16 @@ pub struct Settings {
     pub font_family: String,
     /// Chrome text scale, 0.85–1.30.
     pub text_scale: f32,
+    /// Explorer parity: hide known file extensions in listings when off
+    /// (the full name still appears in rename, search paths, and the inspector).
+    pub show_extensions: bool,
+    /// Last on-screen window rectangle in physical pixels. All-zero means the
+    /// user has never moved/resized the window, so winit picks the placement.
+    pub window_x: i32,
+    pub window_y: i32,
+    pub window_width: i32,
+    pub window_height: i32,
+    pub window_maximized: bool,
 }
 
 impl Default for Settings {
@@ -102,6 +112,12 @@ impl Default for Settings {
             custom_themes: Vec::new(),
             font_family: "Segoe UI Variable Text".into(),
             text_scale: 1.0,
+            show_extensions: true,
+            window_x: 0,
+            window_y: 0,
+            window_width: 0,
+            window_height: 0,
+            window_maximized: false,
         }
     }
 }
@@ -189,6 +205,12 @@ impl Settings {
             })).collect::<Vec<_>>(),
             "font_family": self.font_family,
             "text_scale": self.text_scale.clamp(0.85, 1.30),
+            "show_extensions": self.show_extensions,
+            "window_x": self.window_x,
+            "window_y": self.window_y,
+            "window_width": self.window_width,
+            "window_height": self.window_height,
+            "window_maximized": self.window_maximized,
         });
         serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into())
     }
@@ -268,6 +290,32 @@ impl Settings {
         settings.text_scale = number_of(object, "text_scale")
             .map(|scale| scale.clamp(0.85, 1.30) as f32)
             .unwrap_or(settings.text_scale);
+        settings.show_extensions =
+            bool_of(object, "show_extensions").unwrap_or(settings.show_extensions);
+        // Window geometry is best-effort: clamp absurd values and treat a
+        // zero-sized rectangle as "never saved" (winit chooses placement).
+        settings.window_x = object
+            .get("window_x")
+            .and_then(Value::as_i64)
+            .map(|value| (value as i32).clamp(-16384, 16384))
+            .unwrap_or(settings.window_x);
+        settings.window_y = object
+            .get("window_y")
+            .and_then(Value::as_i64)
+            .map(|value| (value as i32).clamp(-16384, 16384))
+            .unwrap_or(settings.window_y);
+        settings.window_width = object
+            .get("window_width")
+            .and_then(Value::as_i64)
+            .map(|value| (value as i32).clamp(0, 16384))
+            .unwrap_or(settings.window_width);
+        settings.window_height = object
+            .get("window_height")
+            .and_then(Value::as_i64)
+            .map(|value| (value as i32).clamp(0, 16384))
+            .unwrap_or(settings.window_height);
+        settings.window_maximized =
+            bool_of(object, "window_maximized").unwrap_or(settings.window_maximized);
         if let Some(themes) = object.get("custom_themes").and_then(Value::as_array) {
             for theme in themes.iter().take(32) {
                 let Some(theme) = theme.as_object() else {
@@ -461,6 +509,12 @@ mod tests {
             }],
             font_family: "Aptos".into(),
             text_scale: 1.10,
+            show_extensions: false,
+            window_x: 120,
+            window_y: 80,
+            window_width: 1440,
+            window_height: 900,
+            window_maximized: true,
         };
         let parsed = Settings::from_json(&settings.to_json()).expect("valid json");
         assert_eq!(parsed, settings);

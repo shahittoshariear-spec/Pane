@@ -19,8 +19,8 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, HALFTONE,
-    InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC, SRCCOPY,
-    SelectObject, SetStretchBltMode, StretchBlt,
+    InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint,
+    MonitorFromWindow, ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
 };
 use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows::Win32::System::DataExchange::{
@@ -800,6 +800,92 @@ pub fn focus(hwnd: Option<HWND>) {
 
 pub fn is_maximized(hwnd: Option<HWND>) -> bool {
     hwnd.is_some_and(|hwnd| unsafe { IsZoomed(hwnd).as_bool() })
+}
+
+/// Native window rectangle plus zoom/iconic state, for geometry persistence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub maximized: bool,
+    pub iconic: bool,
+}
+
+pub fn window_geometry(hwnd: Option<HWND>) -> Option<WindowGeometry> {
+    let hwnd = hwnd?;
+    unsafe {
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return None;
+        }
+        Some(WindowGeometry {
+            x: rect.left,
+            y: rect.top,
+            width: rect.right - rect.left,
+            height: rect.bottom - rect.top,
+            maximized: IsZoomed(hwnd).as_bool(),
+            iconic: IsIconic(hwnd).as_bool(),
+        })
+    }
+}
+
+/// Restores a previously saved window rectangle (physical pixels). Sizes
+/// below a sane floor are ignored so a corrupt setting can never strand
+/// Pane as an unusable sliver.
+pub fn apply_window_geometry(
+    hwnd: Option<HWND>,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    maximized: bool,
+) {
+    let Some(hwnd) = hwnd else {
+        return;
+    };
+    if width < 480 || height < 360 {
+        return;
+    }
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        if maximized {
+            let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+        }
+    }
+}
+
+/// True when the saved titlebar strip lands on a connected monitor.
+/// A window saved on a now-disconnected display must fall back to the
+/// default placement instead of opening off-screen.
+pub fn geometry_on_visible_monitor(x: i32, y: i32, width: i32, height: i32) -> bool {
+    if width <= 0 || height <= 0 {
+        return false;
+    }
+    for probe_x in [x + 40, x + width - 40, x + width / 2] {
+        let monitor = unsafe {
+            MonitorFromPoint(
+                POINT {
+                    x: probe_x,
+                    y: y + 12,
+                },
+                MONITOR_DEFAULTTONULL,
+            )
+        };
+        if !monitor.0.is_null() {
+            return true;
+        }
+    }
+    false
 }
 
 /// Claim the per-session single-instance mutex. Returns `Some(receiver)` when

@@ -8,6 +8,67 @@
 - Repo: https://github.com/shahittoshariear-spec/Pane (release `v5.0.0`)
 - Installed copy: `C:\Users\shahi\AppData\Local\Programs\Pane\pane.exe`
 
+## Explorer parity pass, theme menus, modern Recycle Bin (2026-12-09)
+
+### Theme on every right-click menu
+- `MenuItem` gained optional `show-swatch`/`swatch`/`swatch-2`/`checked` slots.
+  The Theme flyout is now 248px of two-tone swatch rows (dark-aware literals
+  per preset, custom accent/base for preset 6), an active-preset check, a
+  light/dark switch row naming the live mode, Glass on/off, up to six saved
+  custom themes, and an Appearance-settings shortcut.
+- A `Theme — <preset> · Dark/Light` entry (root `current-theme-name`) now sits
+  on the **file** context menu too — previously background-only — and in the
+  sidebar popup (opens Settings → Appearance page 0).
+
+### Recycle Bin rebuilt (`src/recycle.rs`, panel in `ui/main.slint`)
+- Draggable by the whole header (grip + title area), position remembered
+  across opens, clamped on window resize, double-click header recentres,
+  `Esc` unwinds confirm → conflict → row menu → panel. Opening resets
+  selection/filter.
+- Explorer table: checkbox multi-select (Ctrl/Shift, header select-all with
+  indeterminate state), sortable columns (Name/Original/Type/Size/Date),
+  filter box, Restore / Restore all / Delete / Empty toolbar, footer
+  selection summary. Single click selects (the old click-to-restore-misclick
+  bug is gone); double-click restores; right-click menu has Restore, Delete
+  permanently, Open original folder, Copy original path, Properties.
+- Permanent delete and Empty bin confirm first. Restore conflicts pause the
+  queue with **Keep both / Replace / Skip** (`RestoreMode` in recycle.rs).
+- Bugs fixed in the core: drive enumeration via `GetLogicalDrives` +
+  `GetDriveTypeW` (fixed/removable/RAM only — no more A–Z dead-drive stalls),
+  orphaned `$I` records without `$R` payloads are skipped, `$I` path parsing
+  no longer trims legitimate whitespace from names, read-only payloads are
+  chmod-cleared before permanent delete, cross-volume restore falls back to
+  copy+remove, `SHEmptyRecycleBinW` now uses NOCONFIRMATION|NOPROGRESSUI|NOSOUND
+  (Pane shows its own confirm), and negative display indices can no longer
+  alias item 0.
+
+### New Explorer-parity features
+- **Search filter chips** (Kind Folders/Files/Compressed, Date Today/Week/
+  Month/Older, Size <1MB/1–100MB/>100MB) under the command bar while a query
+  is active; applied to instant and recursive results (`search_entry_matches`
+  in app.rs, unit-tested). Reset on clear/navigate.
+- **Hide file extensions** (`show_extensions`, default on): View menu,
+  background menu, Settings → Layout. Display names only; rename/inspector/
+  paths keep full names (unit-tested `display_leaf_name`).
+- **Back/Forward right-click history menus** (model `history-items`,
+  `history_jump`), **Ctrl+Shift+T reopen closed tab** (closed-path stack in
+  App, also in the palette), **Ctrl+E** = search focus, **Open file location**
+  for `.lnk` (WScript.Shell resolve in ops.rs), sidebar drive right-click with
+  **Eject** for removable/optical (`DriveRow.ejectable`, shell verb in ops.rs),
+  and **persisted window geometry** (physical rect + maximized flag in
+  settings; debounced capture in poll, applied once after the startup reveal,
+  off-monitor saves fall back to the default placement).
+- Palette additions: Reopen closed tab, Open Recycle Bin, Toggle file
+  extensions, Next theme preset (now 43 commands).
+
+### Verification
+- `cargo test`: **29 passed** (21 baseline + 6 recycle + 2 app).
+- Debug + release builds succeed with zero warnings. Debug smoke with
+  `PANE_OPEN_RECYCLE=1`: process alive after 7s, killed cleanly, no crash
+  diagnostics. The installer was **not** rebuilt/reinstalled this session.
+- Remaining Explorer gaps (documented in README): folder tree, Group by,
+  choose-columns, batch rename, in-place zip browsing.
+
 ## Fixed this session: resize-from-maximized clipping (root cause found)
 - **Symptom:** dragging an edge — especially the top edge — out of a maximized window cut
   off the top of the UI and the window could not be resized again until restart.
@@ -117,8 +178,10 @@
   maximized fix, rounded window, theme flyout, dual-tone themes, solid mode, pin reorder and
   the Recycle Bin fixes. Installed exe is byte-identical to `release/pane.exe`
   (sha256 `64d16001…`).
+- 2026-12-09 parity pass: debug + release binaries rebuilt in `target/` (not yet
+  reinstalled via Inno Setup).
 - Startup poll: `ICONIC False VISIBLE True`.
-- Unit tests: **21 passed, 0 failed**.
+- Unit tests: **29 passed, 0 failed**.
 - Corner probe on the installed build: windowed `CORNER_PREF 2`, maximized `1`, restored `2`.
 - Installed-build resize trace: max 1920x1032 → top drag 1920x832 → second top drag
   1920x732; client rect equals window rect at each step, content never clipped.
@@ -129,6 +192,9 @@
 - User prefs (do not reset): `theme_preset: 0` (Obsidian), `dark: true`,
   `font_family: "Segoe UI"`, `view_mode: 0`, `selection_bar_mode: 1`,
   `.local/pane-state.txt` `show_inspector=false`.
+- 2026-12-09: `.local/pane_settings.json` gained persisted window geometry
+  (`window_width: 1400` adopted from the default placement on first run) and
+  `show_extensions: true`; theme prefs unchanged.
 
 ## Previously completed (do not redo)
 - Square window (`DWMWCP_DONOTROUND`, no `SetWindowRgn` — region caused resize bugs).
@@ -165,3 +231,4 @@
    `C:\$Recycle.Bin\<SID>` — restore refuses when the original path already exists.
 3. If tray behavior is ever wanted, implement a real tray icon + preload first.
 4. Feature work: run `cargo test`, rebuild both profiles, reinstall via Inno Setup.
+   (2026-12-09 pass done; installer rebuild/reinstall still pending.)

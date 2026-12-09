@@ -2,7 +2,7 @@
 //! Slint wiring.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::default_manager::{self, HotkeyHook};
 use crate::format::{format_bytes, format_count, format_exact_bytes, format_time, percent};
-use crate::fs::drives::{DRIVE_REMOVABLE, DriveInfo, QuickAccess};
+use crate::fs::drives::{DRIVE_CDROM, DRIVE_REMOVABLE, DriveInfo, QuickAccess};
 use crate::fs::scanner::{self, FsEntry, ScanError, natural_name_cmp};
 use crate::fs::sizer::{DEFAULT_WORKERS, SizeCache, SizeEvent, SizePool, SizeScope};
 use crate::fs::visibility::{self, IgnoreRules, VisibilitySettings};
@@ -29,8 +29,8 @@ use crate::session::{SessionState, TabSession};
 use crate::settings::{CustomTheme, Settings, clamp_column, settings_path};
 use crate::ui::thermal_color::{thermal_color, thermal_tier, thermal_tier_index};
 use crate::{
-    BreakdownRow, CommandRow, Crumb, CrumbMenuRow, DriveRow, FileRow, IgnoreRow, MainWindow,
-    PaneTheme, RecycleRow, SidebarItem, TabRow, ThemeEntry,
+    BreakdownRow, CommandRow, Crumb, CrumbMenuRow, DriveRow, FileRow, HistoryRow, IgnoreRow,
+    MainWindow, PaneTheme, RecycleRow, SidebarItem, TabRow, ThemeEntry,
 };
 
 const REFRESH_DRIVES: Duration = Duration::from_secs(60);
@@ -219,6 +219,29 @@ pub struct App {
     ignore_model: Rc<VecModel<IgnoreRow>>,
     recycle_items: Vec<recycle::RecycleItem>,
     recycle_model: Rc<VecModel<RecycleRow>>,
+    /// Selected bin items keyed by `$R` payload path, so the selection survives
+    /// filtering, sorting, and refreshes (display indices would not).
+    recycle_selected: HashSet<PathBuf>,
+    recycle_anchor: Option<PathBuf>,
+    /// Display rows mapped back to `recycle_items` indices after filter+sort.
+    recycle_view: Vec<usize>,
+    recycle_sort_column: i32,
+    recycle_sort_ascending: bool,
+    recycle_filter: String,
+    /// Restore queue paused at a name-conflict dialog.
+    recycle_restore_queue: VecDeque<recycle::RecycleItem>,
+    recycle_pending_conflict: Option<recycle::RecycleItem>,
+    history_model: Rc<VecModel<HistoryRow>>,
+    /// Closed-tab stack for Ctrl+Shift+T (paths only; tabs rescan on reopen).
+    closed_tabs: Vec<PathBuf>,
+    /// Search refinement chips: kind/date/size, Explorer-style. Session-only.
+    search_kind: i32,
+    search_date: i32,
+    search_size: i32,
+    /// Select this path once the rebuild after a navigation lands on it.
+    pending_reveal_path: Option<PathBuf>,
+    geometry_applied: bool,
+    geometry_candidate: Option<((i32, i32, i32, i32, bool), Instant)>,
 
     relative_scale: bool,
     show_inspector: bool,
@@ -348,7 +371,8 @@ pub fn run(
         let weak = Rc::downgrade(&app);
         ui_handle.window().on_close_requested(move || {
             if let Some(app) = weak.upgrade() {
-                let app = app.borrow();
+                let mut app = app.borrow_mut();
+                app.capture_window_geometry();
                 app.save_session();
                 app.save_settings();
             }
@@ -484,6 +508,7 @@ impl App {
         let palette_model = Rc::new(VecModel::<CommandRow>::default());
         let ignore_model = Rc::new(VecModel::<IgnoreRow>::default());
         let recycle_model = Rc::new(VecModel::<RecycleRow>::default());
+        let history_model = Rc::new(VecModel::<HistoryRow>::default());
 
         ui.set_entries(ModelRc::new(entries_model.clone()));
         ui.set_tabs(ModelRc::new(tabs_model.clone()));
@@ -495,6 +520,7 @@ impl App {
         ui.set_palette_items(ModelRc::new(palette_model.clone()));
         ui.set_ignore_patterns(ModelRc::new(ignore_model.clone()));
         ui.set_recycle_items(ModelRc::new(recycle_model.clone()));
+        ui.set_history_items(ModelRc::new(history_model.clone()));
 
         let commands = command_list();
         ui.set_commands(ModelRc::new(VecModel::from(commands.clone())));
@@ -541,6 +567,22 @@ impl App {
             ignore_model,
             recycle_items: Vec::new(),
             recycle_model,
+            recycle_selected: HashSet::new(),
+            recycle_anchor: None,
+            recycle_view: Vec::new(),
+            recycle_sort_column: 2,
+            recycle_sort_ascending: false,
+            recycle_filter: String::new(),
+            recycle_restore_queue: VecDeque::new(),
+            recycle_pending_conflict: None,
+            history_model,
+            closed_tabs: Vec::new(),
+            search_kind: 0,
+            search_date: 0,
+            search_size: 0,
+            pending_reveal_path: None,
+            geometry_applied: false,
+            geometry_candidate: None,
             relative_scale: saved.relative_scale,
             show_inspector: saved.show_inspector,
             view_mode: initial_view,
@@ -637,6 +679,10 @@ impl App {
         app.ui.set_col_modified(app.settings.columns[5]);
         app.ui.set_win_e_enabled(app.settings.win_e_hotkey);
         app.ui.set_start_minimized(app.settings.start_minimized);
+        app.ui.set_show_extensions(app.settings.show_extensions);
+        app.ui.set_recycle_sort_column(app.recycle_sort_column);
+        app.ui
+            .set_recycle_sort_ascending(app.recycle_sort_ascending);
         app.ui
             .set_default_manager_enabled(default_manager::is_registered());
         app.ui.set_first_run_open(!app.settings.first_run_completed);
@@ -815,10 +861,13 @@ impl App {
                         "drive-os"
                     } else if drive.drive_type == DRIVE_REMOVABLE {
                         "drive-usb"
+                    } else if drive.drive_type == DRIVE_CDROM {
+                        "drive"
                     } else {
                         "drive-ssd"
                     }
                     .into(),
+                    ejectable: matches!(drive.drive_type, DRIVE_REMOVABLE | DRIVE_CDROM),
                 }
             })
             .collect();
@@ -1076,6 +1125,22 @@ impl App {
             self.set_error(format!("The path does not exist: {}", path.display()));
             self.push_chrome();
             return;
+        }
+        // A pending reveal only survives navigation to its own folder;
+        // wandering elsewhere must not resurrect it later.
+        if let Some(target) = &self.pending_reveal_path {
+            if target.parent() != Some(path.as_path()) {
+                self.pending_reveal_path = None;
+            }
+        }
+        // Search refinements reset with the query, like Explorer.
+        if self.search_kind != 0 || self.search_date != 0 || self.search_size != 0 {
+            self.search_kind = 0;
+            self.search_date = 0;
+            self.search_size = 0;
+            self.ui.set_search_kind(0);
+            self.ui.set_search_date(0);
+            self.ui.set_search_size(0);
         }
 
         {
@@ -1359,13 +1424,32 @@ impl App {
             thread::spawn(move || drop(watcher));
         }
         self.tabs[index].cancel.store(true, Ordering::Relaxed);
+        // Remember the closed tab so Ctrl+Shift+T can bring it back.
+        let closed_path = self.tabs[index].path.clone();
         self.tabs.remove(index);
+        self.closed_tabs.push(closed_path);
+        if self.closed_tabs.len() > 25 {
+            self.closed_tabs.remove(0);
+        }
         if self.active >= self.tabs.len() {
             self.active = self.tabs.len() - 1;
         } else if index < self.active {
             self.active -= 1;
         }
         self.restore_active_tab();
+    }
+
+    /// Reopens the most recently closed tab (Ctrl+Shift+T), skipping entries
+    /// whose folders no longer exist.
+    fn reopen_closed_tab(&mut self) {
+        while let Some(path) = self.closed_tabs.pop() {
+            if path.is_dir() {
+                self.set_info(format!("Reopened {}", path.display()));
+                self.new_tab(Some(path));
+                return;
+            }
+        }
+        self.set_error("No closed tabs to reopen.".into());
     }
 
     fn select_tab(&mut self, index: i32) {
@@ -1399,10 +1483,96 @@ impl App {
         if self.hwnd.is_none() {
             self.hwnd = platform::main_hwnd();
         }
+        self.capture_window_geometry();
+        self.save_settings();
         if self.hwnd.is_some() {
             platform::close(self.hwnd);
         } else {
             let _ = slint::quit_event_loop();
+        }
+    }
+
+    /// Persists the current window rectangle (or the maximized flag, keeping
+    /// the last restore rectangle intact).
+    fn capture_window_geometry(&mut self) {
+        let Some(geo) = platform::window_geometry(self.hwnd) else {
+            return;
+        };
+        if geo.iconic {
+            return;
+        }
+        if geo.maximized {
+            self.settings.window_maximized = true;
+        } else {
+            self.settings.window_x = geo.x;
+            self.settings.window_y = geo.y;
+            self.settings.window_width = geo.width;
+            self.settings.window_height = geo.height;
+            self.settings.window_maximized = false;
+        }
+    }
+
+    /// Applies the saved geometry once (before the first poll tick settles)
+    /// and debounces later moves/resizes into settings, so dragging the
+    /// window does not rewrite the JSON file on every frame.
+    fn poll_window_geometry(&mut self) {
+        if !self.geometry_applied {
+            self.geometry_applied = true;
+            let settings = &self.settings;
+            if settings.window_width >= 480
+                && settings.window_height >= 360
+                && platform::geometry_on_visible_monitor(
+                    settings.window_x,
+                    settings.window_y,
+                    settings.window_width,
+                    settings.window_height,
+                )
+            {
+                platform::apply_window_geometry(
+                    self.hwnd,
+                    settings.window_x,
+                    settings.window_y,
+                    settings.window_width,
+                    settings.window_height,
+                    settings.window_maximized,
+                );
+            }
+        }
+        let Some(geo) = platform::window_geometry(self.hwnd) else {
+            return;
+        };
+        if geo.iconic {
+            self.geometry_candidate = None;
+            return;
+        }
+        let key = (geo.x, geo.y, geo.width, geo.height, geo.maximized);
+        let saved = (
+            self.settings.window_x,
+            self.settings.window_y,
+            self.settings.window_width,
+            self.settings.window_height,
+            self.settings.window_maximized,
+        );
+        // While maximized the live rect describes the work area; only the
+        // flag is meaningful for the comparison.
+        let unchanged = if geo.maximized {
+            saved.4 && saved.2 >= 480
+        } else {
+            key == saved
+        };
+        if unchanged {
+            self.geometry_candidate = None;
+            return;
+        }
+        match self.geometry_candidate {
+            Some((seen, since)) if seen == key => {
+                if since.elapsed() >= Duration::from_millis(900) {
+                    self.geometry_candidate = None;
+                    self.capture_window_geometry();
+                    self.save_settings();
+                }
+            }
+            _ => self.geometry_candidate = Some((key, Instant::now())),
         }
     }
 
@@ -1643,6 +1813,7 @@ impl App {
     fn rebuild_view_for(&mut self, tab_index: usize, mode: UpdateMode) {
         let settings = self.filters;
         let relative = self.relative_scale;
+        let show_extensions = self.settings.show_extensions;
         let mut rows_out: Vec<FileRow> = Vec::new();
         let mut indices_out: Vec<usize> = Vec::new();
         let same_structure;
@@ -1800,6 +1971,7 @@ impl App {
                 // Nested search hits show their leaf name first with the
                 // parent path in parentheses, so long relative paths can never
                 // hide the filename inside the elided Name column.
+                let leaf_name = display_leaf_name(entry, show_extensions);
                 let display_name = entry
                     .path
                     .strip_prefix(&root_path)
@@ -1811,12 +1983,12 @@ impl App {
                             .map(|parent| parent.to_string_lossy().into_owned())
                             .unwrap_or_default();
                         if parent.is_empty() {
-                            entry.name.clone()
+                            leaf_name.clone()
                         } else {
-                            format!("{}  ({parent})", entry.name)
+                            format!("{leaf_name}  ({parent})")
                         }
                     })
-                    .unwrap_or_else(|| entry.name.clone());
+                    .unwrap_or_else(|| leaf_name.clone());
                 let row = FileRow {
                     name: display_name.as_str().into(),
                     path: entry.path.to_string_lossy().as_ref().into(),
@@ -1909,8 +2081,48 @@ impl App {
             }
         }
 
+        self.consume_pending_reveal(tab_index);
+
         if tab_index == self.active {
             self.push_stats();
+        }
+    }
+
+    /// Selects and scrolls to the path queued by "Open file location" once
+    /// the post-navigation rebuild has landed on its folder.
+    fn consume_pending_reveal(&mut self, tab_index: usize) {
+        if tab_index != self.active {
+            return;
+        }
+        let Some(target) = self.pending_reveal_path.clone() else {
+            return;
+        };
+        let Some(parent) = target.parent().map(Path::to_path_buf) else {
+            self.pending_reveal_path = None;
+            return;
+        };
+        let position = {
+            let tab = &self.tabs[tab_index];
+            if tab.path != parent {
+                return;
+            }
+            tab.view_entries.iter().position(|&entry_index| {
+                tab.entries
+                    .get(entry_index)
+                    .is_some_and(|entry| entry.path == target)
+            })
+        };
+        self.pending_reveal_path = None;
+        if let Some(position) = position {
+            {
+                let tab = &mut self.tabs[tab_index];
+                tab.selected.clear();
+                tab.selected.insert(target.clone());
+                tab.anchor = Some(target.clone());
+                tab.cursor = Some(target);
+            }
+            self.reveal_pending = position as i32;
+            self.sync_selection_ui();
         }
     }
 
@@ -3701,6 +3913,18 @@ impl App {
         }
     }
 
+    fn set_show_extensions(&mut self, enabled: bool) {
+        self.settings.show_extensions = enabled;
+        self.ui.set_show_extensions(enabled);
+        self.save_settings();
+        // Inactive tabs rebuild from their cached entries on next switch.
+        for tab in &mut self.tabs {
+            tab.view_ready = false;
+        }
+        self.rebuild_view(UpdateMode::Full);
+        self.ui.invoke_grab_key_focus();
+    }
+
     fn toggle_density(&mut self) {
         self.settings.comfortable = !self.settings.comfortable;
         self.ui.set_row_height(if self.settings.comfortable {
@@ -4162,11 +4386,73 @@ impl App {
             "go-up" => self.go_up(),
             "open-settings" => self.open_settings(),
             "export-report" => self.export_report(),
+            "reopen-closed-tab" => self.reopen_closed_tab(),
+            "recycle-bin" => self.open_recycle_bin(),
+            "toggle-extensions" => {
+                let enabled = !self.settings.show_extensions;
+                self.set_show_extensions(enabled);
+            }
+            "next-theme" => {
+                let next = (self.settings.theme_preset + 1) % 9;
+                self.apply_theme_preset(next);
+            }
             _ => {}
         }
     }
 
     // ── Breadcrumb dropdown ───────────────────────────────────────────────
+
+    // ── Back/Forward history dropdowns (Explorer right-click parity) ─────
+
+    /// Builds the history list for the Back (direction -1) or Forward (+1)
+    /// button menu, nearest entries first, mirroring Explorer.
+    fn open_history_menu(&mut self, direction: i32, x: f32, y: f32) {
+        let rows: Vec<HistoryRow> = {
+            let tab = &self.tabs[self.active];
+            let mut positions: Vec<usize> = if direction < 0 {
+                (0..tab.history_index).rev().collect()
+            } else {
+                ((tab.history_index + 1)..tab.history.len()).collect()
+            };
+            if direction < 0 {
+                // `rev()` on the range above already yields nearest-first;
+                // keep the sort stable for very long histories.
+                positions.sort_unstable_by(|a, b| b.cmp(a));
+            }
+            positions
+                .into_iter()
+                .take(24)
+                .map(|position| {
+                    let path = &tab.history[position];
+                    HistoryRow {
+                        label: path.to_string_lossy().as_ref().into(),
+                        path: path.to_string_lossy().as_ref().into(),
+                        position: position as i32,
+                        current: position == tab.history_index,
+                    }
+                })
+                .collect()
+        };
+        self.history_model.set_vec(rows);
+        self.ui.set_history_menu_x(x);
+        self.ui.set_history_menu_y(y);
+        self.ui.set_history_menu_direction(direction);
+    }
+
+    fn history_jump(&mut self, position: i32) {
+        if position < 0 {
+            return;
+        }
+        let position = position as usize;
+        let tab = &self.tabs[self.active];
+        if position >= tab.history.len() {
+            return;
+        }
+        let path = tab.history[position].clone();
+        self.tabs[self.active].history_index = position;
+        self.navigate_to(path, false);
+        self.tabs[self.active].history_index = position;
+    }
 
     fn open_crumb_menu(&mut self, index: i32, x: f32, y: f32) {
         let crumbs = {
@@ -4245,6 +4531,8 @@ impl App {
     fn refresh_search_entries(&mut self, tab_index: usize) {
         let tx = self.event_tx.clone();
         let filters = self.filters;
+        let (kind, date_filter, size_filter) =
+            (self.search_kind, self.search_date, self.search_size);
         let (root, needle, generation, cancel) = {
             let Some(tab) = self.tabs.get_mut(tab_index) else {
                 return;
@@ -4260,7 +4548,10 @@ impl App {
                 .as_deref()
                 .unwrap_or(&[])
                 .iter()
-                .filter(|entry| entry.name.to_lowercase().contains(needle.as_str()))
+                .filter(|entry| {
+                    entry.name.to_lowercase().contains(needle.as_str())
+                        && search_entry_matches(entry, kind, date_filter, size_filter)
+                })
                 .cloned()
                 .collect();
             tab.entry_index = filtered
@@ -4313,6 +4604,12 @@ impl App {
         }) else {
             return;
         };
+        let (kind, date_filter, size_filter) =
+            (self.search_kind, self.search_date, self.search_size);
+        let entries: Vec<FsEntry> = entries
+            .into_iter()
+            .filter(|entry| search_entry_matches(entry, kind, date_filter, size_filter))
+            .collect();
         {
             let tab = &mut self.tabs[tab_index];
             tab.entry_index = entries
@@ -4338,6 +4635,12 @@ impl App {
 
     fn clear_search(&mut self) {
         let active = self.active;
+        self.search_kind = 0;
+        self.search_date = 0;
+        self.search_size = 0;
+        self.ui.set_search_kind(0);
+        self.ui.set_search_date(0);
+        self.ui.set_search_size(0);
         self.stop_search(active);
         self.ui.set_search_text("".into());
         self.rebuild_view(UpdateMode::Full);
@@ -4347,6 +4650,55 @@ impl App {
     }
 
     // ── File commands ─────────────────────────────────────────────────────
+
+    /// Explorer-style search refinement chips (kind / date / size).
+    fn set_search_filter(&mut self, which: i32, value: i32) {
+        match which {
+            0 => {
+                self.search_kind = value.clamp(0, 3);
+                self.ui.set_search_kind(self.search_kind);
+            }
+            1 => {
+                self.search_date = value.clamp(0, 4);
+                self.ui.set_search_date(self.search_date);
+            }
+            2 => {
+                self.search_size = value.clamp(0, 3);
+                self.ui.set_search_size(self.search_size);
+            }
+            _ => return,
+        }
+        if !self.tabs[self.active].search.trim().is_empty() {
+            self.refresh_search_entries(self.active);
+            self.rebuild_view(UpdateMode::Full);
+            self.sync_drag_data();
+            self.request_thumbnails();
+        }
+    }
+
+    /// Opens the folder that contains a shortcut's target (Explorer's
+    /// "Open file location"), selecting the target when it is a file.
+    fn open_file_location(&mut self) {
+        let Some(path) = self.selected_paths().into_iter().next() else {
+            self.set_error("Select a shortcut first.".into());
+            return;
+        };
+        let Some(target) = ops::resolve_shortcut(&path) else {
+            self.set_error(format!(
+                "Could not resolve the target of {}",
+                path.display()
+            ));
+            return;
+        };
+        if target.is_dir() {
+            self.navigate_to(target, true);
+        } else if let Some(parent) = target.parent().map(Path::to_path_buf) {
+            self.pending_reveal_path = Some(target);
+            self.navigate_to(parent, true);
+        } else {
+            ops::open_in_shell(&target);
+        }
+    }
 
     fn open_properties_selection(&mut self) {
         let path = self
@@ -4425,70 +4777,383 @@ impl App {
     // ── Native Recycle Bin ───────────────────────────────────────
 
     fn open_recycle_bin(&mut self) {
+        // Each opening starts clean, like navigating to the bin in Explorer:
+        // no stale selection, anchor, or filter from the previous visit.
+        self.recycle_selected.clear();
+        self.recycle_anchor = None;
+        self.recycle_filter.clear();
+        self.ui.set_recycle_filter("".into());
         self.refresh_recycle_bin();
         self.ui.set_recycle_open(true);
     }
 
     fn refresh_recycle_bin(&mut self) {
         self.recycle_items = recycle::list();
-        let rows: Vec<RecycleRow> = self
+        self.rebuild_recycle_view();
+    }
+
+    /// Display order after the panel filter and column sort. Columns:
+    /// 0 name, 1 original location, 2 date deleted, 3 size, 4 type.
+    fn recycle_compute_view(&self) -> Vec<usize> {
+        let needle = self.recycle_filter.trim().to_lowercase();
+        let mut view: Vec<usize> = self
             .recycle_items
             .iter()
-            .map(|item| RecycleRow {
-                name: item.name.as_str().into(),
-                original: item.original.to_string_lossy().as_ref().into(),
-                size_text: format_bytes(item.size).into(),
-                deleted_text: item
-                    .deleted
-                    .map(|time| format_time(Some(time)))
-                    .unwrap_or_default()
-                    .into(),
+            .enumerate()
+            .filter(|(_, item)| {
+                needle.is_empty()
+                    || item.name.to_lowercase().contains(&needle)
+                    || item
+                        .original
+                        .to_string_lossy()
+                        .to_lowercase()
+                        .contains(&needle)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let column = self.recycle_sort_column;
+        let ascending = self.recycle_sort_ascending;
+        let items = &self.recycle_items;
+        view.sort_by(|&a, &b| {
+            let (left, right) = (&items[a], &items[b]);
+            let ordering = match column {
+                0 => left
+                    .name
+                    .to_lowercase()
+                    .cmp(&right.name.to_lowercase())
+                    .then_with(|| left.original.cmp(&right.original)),
+                1 => left
+                    .original
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .cmp(&right.original.to_string_lossy().to_lowercase()),
+                3 => left
+                    .size
+                    .cmp(&right.size)
+                    .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase())),
+                4 => recycle::type_label(left)
+                    .cmp(&recycle::type_label(right))
+                    .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase())),
+                _ => left.deleted.cmp(&right.deleted),
+            };
+            if ascending {
+                ordering
+            } else {
+                ordering.reverse()
+            }
+        });
+        view
+    }
+
+    fn rebuild_recycle_view(&mut self) {
+        let present: HashSet<PathBuf> = self
+            .recycle_items
+            .iter()
+            .map(|item| item.data.clone())
+            .collect();
+        self.recycle_selected.retain(|path| present.contains(path));
+        if self
+            .recycle_anchor
+            .as_ref()
+            .is_some_and(|anchor| !present.contains(anchor))
+        {
+            self.recycle_anchor = None;
+        }
+        self.recycle_view = self.recycle_compute_view();
+        let rows: Vec<RecycleRow> = self
+            .recycle_view
+            .iter()
+            .map(|&index| {
+                let item = &self.recycle_items[index];
+                RecycleRow {
+                    name: item.name.as_str().into(),
+                    original: item.original.to_string_lossy().as_ref().into(),
+                    size_text: format_bytes(item.size).into(),
+                    deleted_text: item
+                        .deleted
+                        .map(|time| format_time(Some(time)))
+                        .unwrap_or_default()
+                        .into(),
+                    type_text: recycle::type_label(item).as_str().into(),
+                    is_folder: item.is_dir,
+                    selected: self.recycle_selected.contains(&item.data),
+                }
             })
             .collect();
         self.recycle_model.set_vec(rows);
         let total: u64 = self.recycle_items.iter().map(|item| item.size).sum();
-        let summary = if self.recycle_items.is_empty() {
+        let mut summary = if self.recycle_items.is_empty() {
             "Recycle Bin is empty.".to_string()
         } else {
             format!(
-                "{} item(s) · {} · click a row or Restore to put it back",
+                "{} item(s) · {}",
                 self.recycle_items.len(),
                 format_bytes(total)
             )
         };
+        if !self.recycle_filter.trim().is_empty()
+            && self.recycle_view.len() != self.recycle_items.len()
+        {
+            summary.push_str(&format!(" · {} shown", self.recycle_view.len()));
+        }
         self.ui.set_recycle_summary(summary.as_str().into());
+        let selected: Vec<&recycle::RecycleItem> = self
+            .recycle_items
+            .iter()
+            .filter(|item| self.recycle_selected.contains(&item.data))
+            .collect();
+        let selected_size: u64 = selected.iter().map(|item| item.size).sum();
+        self.ui.set_recycle_selected_count(selected.len() as i32);
+        self.ui.set_recycle_selected_text(
+            if selected.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "{} selected · {}",
+                    selected.len(),
+                    format_bytes(selected_size)
+                )
+            }
+            .into(),
+        );
+    }
+
+    fn recycle_item_at_display(&self, display: i32) -> Option<recycle::RecycleItem> {
+        if display < 0 {
+            return None;
+        }
+        self.recycle_view
+            .get(display as usize)
+            .map(|&index| self.recycle_items[index].clone())
+    }
+
+    fn recycle_select(&mut self, display: i32, ctrl: bool, shift: bool) {
+        let Some(item) = self.recycle_item_at_display(display) else {
+            return;
+        };
+        if shift {
+            let anchor_pos = self.recycle_anchor.as_ref().and_then(|anchor| {
+                self.recycle_view
+                    .iter()
+                    .position(|&index| self.recycle_items[index].data == *anchor)
+            });
+            if let Some(anchor_pos) = anchor_pos {
+                if !ctrl {
+                    self.recycle_selected.clear();
+                }
+                let lo = anchor_pos.min(display as usize);
+                let hi = anchor_pos.max(display as usize);
+                for position in lo..=hi {
+                    if let Some(&index) = self.recycle_view.get(position) {
+                        self.recycle_selected
+                            .insert(self.recycle_items[index].data.clone());
+                    }
+                }
+                self.rebuild_recycle_view();
+                return;
+            }
+        }
+        if ctrl {
+            if !self.recycle_selected.remove(&item.data) {
+                self.recycle_selected.insert(item.data.clone());
+            }
+        } else {
+            self.recycle_selected.clear();
+            self.recycle_selected.insert(item.data.clone());
+        }
+        self.recycle_anchor = Some(item.data);
+        self.rebuild_recycle_view();
+    }
+
+    fn recycle_set_all_selected(&mut self, all: bool) {
+        if all {
+            for &index in &self.recycle_view {
+                self.recycle_selected
+                    .insert(self.recycle_items[index].data.clone());
+            }
+        } else {
+            self.recycle_selected.clear();
+        }
+        self.rebuild_recycle_view();
+    }
+
+    fn recycle_sort(&mut self, column: i32) {
+        if column == self.recycle_sort_column {
+            self.recycle_sort_ascending = !self.recycle_sort_ascending;
+        } else {
+            self.recycle_sort_column = column.clamp(0, 4);
+            // Dates read newest-first by default; everything else A→Z.
+            self.recycle_sort_ascending = column != 2;
+        }
+        self.ui.set_recycle_sort_column(self.recycle_sort_column);
+        self.ui
+            .set_recycle_sort_ascending(self.recycle_sort_ascending);
+        self.rebuild_recycle_view();
+    }
+
+    fn recycle_filter_changed(&mut self, text: String) {
+        self.recycle_filter = text;
+        self.rebuild_recycle_view();
+    }
+
+    fn queue_recycle_restore(&mut self, items: Vec<recycle::RecycleItem>) {
+        if items.is_empty() {
+            return;
+        }
+        self.recycle_restore_queue = items.into_iter().collect();
+        self.pump_recycle_restore();
+    }
+
+    /// Restores queued items in order, pausing at the first name conflict so
+    /// the UI can ask Keep both / Replace / Skip (Explorer parity).
+    fn pump_recycle_restore(&mut self) {
+        let mut restored = 0usize;
+        while let Some(item) = self.recycle_restore_queue.front().cloned() {
+            if item.original.exists() {
+                self.recycle_pending_conflict = Some(item.clone());
+                self.ui.set_recycle_conflict_name(item.name.as_str().into());
+                self.ui
+                    .set_recycle_conflict_original(item.original.to_string_lossy().as_ref().into());
+                self.ui.set_recycle_conflict_open(true);
+                return;
+            }
+            self.recycle_restore_queue.pop_front();
+            match recycle::restore(&item, recycle::RestoreMode::KeepBoth) {
+                Ok(_) => restored += 1,
+                Err(error) => {
+                    self.set_error(error);
+                    self.recycle_restore_queue.clear();
+                    self.refresh_recycle_bin();
+                    return;
+                }
+            }
+        }
+        if restored > 0 {
+            self.set_info(format!("Restored {restored} item(s)"));
+        }
+        self.refresh_recycle_bin();
+        self.refresh();
+    }
+
+    fn recycle_restore_conflict(&mut self, mode: i32) {
+        self.ui.set_recycle_conflict_open(false);
+        let Some(item) = self.recycle_pending_conflict.take() else {
+            return;
+        };
+        if self
+            .recycle_restore_queue
+            .front()
+            .is_some_and(|front| front.data == item.data)
+        {
+            self.recycle_restore_queue.pop_front();
+        }
+        if mode == 2 {
+            // Skip: keep the existing item and continue with the queue.
+            self.pump_recycle_restore();
+            return;
+        }
+        let restore_mode = if mode == 1 {
+            recycle::RestoreMode::Replace
+        } else {
+            recycle::RestoreMode::KeepBoth
+        };
+        match recycle::restore(&item, restore_mode) {
+            Ok(restored_path) => {
+                self.set_info(format!("Restored {}", restored_path.display()));
+                self.pump_recycle_restore();
+            }
+            Err(error) => {
+                self.set_error(error);
+                self.recycle_restore_queue.clear();
+                self.refresh_recycle_bin();
+            }
+        }
     }
 
     fn restore_recycle_item(&mut self, index: i32) {
-        let Some(item) = self.recycle_items.get(index.max(0) as usize).cloned() else {
+        let Some(item) = self.recycle_item_at_display(index) else {
             return;
         };
-        match recycle::restore(&item) {
-            Ok(path) => {
-                self.set_info(format!("Restored {}", path.display()));
+        self.queue_recycle_restore(vec![item]);
+    }
+
+    fn recycle_restore_selected(&mut self) {
+        let items: Vec<recycle::RecycleItem> = self
+            .recycle_items
+            .iter()
+            .filter(|item| self.recycle_selected.contains(&item.data))
+            .cloned()
+            .collect();
+        if items.is_empty() {
+            self.set_error("Select an item to restore.".into());
+            return;
+        }
+        self.queue_recycle_restore(items);
+    }
+
+    fn restore_all_recycle_items(&mut self) {
+        if self.recycle_items.is_empty() {
+            return;
+        }
+        let items = self.recycle_items.clone();
+        self.queue_recycle_restore(items);
+    }
+
+    fn delete_recycle_item(&mut self, index: i32) {
+        let Some(item) = self.recycle_item_at_display(index) else {
+            return;
+        };
+        match recycle::delete_forever(&item) {
+            Ok(()) => {
+                self.recycle_selected.remove(&item.data);
+                self.set_info(format!("Deleted {} permanently", item.name));
                 self.refresh_recycle_bin();
-                self.refresh();
             }
             Err(error) => self.set_error(error),
         }
     }
 
-    fn delete_recycle_item(&mut self, index: i32) {
-        let Some(item) = self.recycle_items.get(index.max(0) as usize).cloned() else {
+    fn recycle_delete_selected(&mut self) {
+        let items: Vec<recycle::RecycleItem> = self
+            .recycle_items
+            .iter()
+            .filter(|item| self.recycle_selected.contains(&item.data))
+            .cloned()
+            .collect();
+        if items.is_empty() {
+            self.set_error("Select an item to delete.".into());
             return;
-        };
-        match recycle::delete_forever(&item) {
-            Ok(()) => {
-                self.set_info(format!("Deleted {}", item.name));
-                self.refresh_recycle_bin();
+        }
+        let mut deleted = 0usize;
+        let mut first_error: Option<String> = None;
+        for item in &items {
+            match recycle::delete_forever(item) {
+                Ok(()) => deleted += 1,
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
             }
-            Err(error) => self.set_error(error),
+        }
+        self.recycle_selected.clear();
+        self.refresh_recycle_bin();
+        if deleted > 0 {
+            self.set_info(format!("Deleted {deleted} item(s) permanently"));
+        }
+        if let Some(error) = first_error {
+            self.set_error(error);
         }
     }
 
     fn empty_recycle_bin(&mut self) {
         match recycle::empty() {
             Ok(()) => {
+                self.recycle_selected.clear();
+                self.recycle_anchor = None;
+                self.recycle_restore_queue.clear();
+                self.recycle_pending_conflict = None;
+                self.ui.set_recycle_conflict_open(false);
                 self.set_info("Recycle Bin emptied".into());
                 self.refresh_recycle_bin();
                 self.refresh();
@@ -4497,8 +5162,50 @@ impl App {
         }
     }
 
+    fn recycle_open_original(&mut self, index: i32) {
+        let Some(item) = self.recycle_item_at_display(index) else {
+            return;
+        };
+        let Some(parent) = item.original.parent().map(Path::to_path_buf) else {
+            self.set_error("The original location is unavailable.".into());
+            return;
+        };
+        if !parent.is_dir() {
+            self.set_error(format!(
+                "The original folder no longer exists: {}",
+                parent.display()
+            ));
+            return;
+        }
+        self.ui.set_recycle_open(false);
+        self.navigate_to(parent, true);
+    }
+
+    fn recycle_properties(&mut self, index: i32) {
+        if let Some(item) = self.recycle_item_at_display(index) {
+            ops::open_properties(&item.data);
+        }
+    }
+
+    fn recycle_copy_path(&mut self, index: i32) {
+        if let Some(item) = self.recycle_item_at_display(index) {
+            self.copy_text(item.original.to_string_lossy().into_owned());
+        }
+    }
+
     fn properties_path(&mut self, path: String) {
         ops::open_properties(Path::new(&path));
+    }
+
+    fn eject_drive_path(&mut self, path: String) {
+        match ops::eject_drive(Path::new(&path)) {
+            Ok(()) => {
+                self.set_info(format!("Ejected {path}"));
+                self.drives = enumerate_drives();
+                self.push_models();
+            }
+            Err(error) => self.set_error(error),
+        }
     }
 
     fn copy_path(&mut self) {
@@ -4752,6 +5459,9 @@ impl App {
                     platform::minimize(Some(hwnd));
                     self.minimize_pending = false;
                 }
+                // After the startup reveal (which restores the window), put
+                // the frame back where the user left it last session.
+                self.poll_window_geometry();
             }
         }
 
@@ -4989,6 +5699,61 @@ fn apply_undo(action: &UndoAction, reverse: bool) -> Result<(), String> {
     }
 }
 
+/// Leaf name as shown in listings. With extensions hidden (Explorer's
+/// "Hide extensions for known file types"), files lose their final
+/// extension; folders, dotfiles, and extensionless names stay intact.
+/// The full name remains available to rename, paths, and the inspector.
+fn display_leaf_name(entry: &FsEntry, show_extensions: bool) -> String {
+    if show_extensions || entry.is_dir {
+        return entry.name.clone();
+    }
+    match entry.name.rfind('.') {
+        Some(dot) if dot > 0 && dot + 1 < entry.name.len() => entry.name[..dot].to_string(),
+        _ => entry.name.clone(),
+    }
+}
+
+/// Explorer search refinement predicates. `kind`: 0 all, 1 folders,
+/// 2 files, 3 compressed folders. `date_filter`: 0 any, 1 today, 2 this
+/// week, 3 this month, 4 older. `size_filter`: 0 any, 1 under 1 MB,
+/// 2 1 MB–100 MB, 3 over 100 MB (files only; folder sizes are estimates).
+fn search_entry_matches(entry: &FsEntry, kind: i32, date_filter: i32, size_filter: i32) -> bool {
+    match kind {
+        1 if !entry.is_dir => return false,
+        2 if entry.is_dir => return false,
+        3 if entry.is_dir || !is_archive_name(&entry.name) => return false,
+        _ => {}
+    }
+    if date_filter > 0 {
+        let Some(modified) = entry.modified else {
+            return false;
+        };
+        let today = chrono::Local::now().date_naive();
+        let day: chrono::NaiveDate = chrono::DateTime::<chrono::Local>::from(modified).date_naive();
+        let matches = match date_filter {
+            1 => day == today,
+            2 => day >= today - chrono::Duration::days(7),
+            3 => day >= today - chrono::Duration::days(30),
+            _ => day < today - chrono::Duration::days(30),
+        };
+        if !matches {
+            return false;
+        }
+    }
+    if size_filter > 0 && !entry.is_dir {
+        const MB: u64 = 1024 * 1024;
+        let matches = match size_filter {
+            1 => entry.size < MB,
+            2 => entry.size >= MB && entry.size <= 100 * MB,
+            _ => entry.size > 100 * MB,
+        };
+        if !matches {
+            return false;
+        }
+    }
+    true
+}
+
 fn is_archive_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     [
@@ -5048,7 +5813,7 @@ fn launch_refract(args: &[String]) -> Result<(), String> {
 }
 
 fn command_list() -> Vec<CommandRow> {
-    let rows: [(&str, &str, &str); 39] = [
+    let rows: [(&str, &str, &str); 43] = [
         ("new-folder", "New folder", "Ctrl+Shift+N"),
         ("new-file", "New text file", "Ctrl+N"),
         ("new-paneignore", "New .paneignore", ""),
@@ -5092,6 +5857,10 @@ fn command_list() -> Vec<CommandRow> {
             "",
         ),
         ("refract-compress", "Compress selection with Refract", ""),
+        ("reopen-closed-tab", "Reopen closed tab", "Ctrl+Shift+T"),
+        ("recycle-bin", "Open Recycle Bin", ""),
+        ("toggle-extensions", "Toggle file extensions", ""),
+        ("next-theme", "Next theme preset", ""),
     ];
     rows.iter()
         .map(|(id, label, shortcut)| CommandRow {
@@ -5577,6 +6346,150 @@ fn install_callbacks(app: &Rc<RefCell<App>>) {
         ui.on_recycle_empty(move || {
             if let Some(app) = weak.upgrade() {
                 app.borrow_mut().empty_recycle_bin();
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_select(move |index, ctrl, shift| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().recycle_select(index, ctrl, shift);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_set_all_selected(move |all| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().recycle_set_all_selected(all);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_sort(move |column| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().recycle_sort(column);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_filter_changed(move |text| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().recycle_filter_changed(text.to_string());
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_restore_selected(move || {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().recycle_restore_selected();
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_restore_all(move || {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().restore_all_recycle_items();
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_delete_selected(move || {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().recycle_delete_selected();
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_restore_conflict(move |mode| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().recycle_restore_conflict(mode);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_open_original(move |index| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().recycle_open_original(index);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_properties(move |index| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().recycle_properties(index);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_recycle_copy_path(move |index| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().recycle_copy_path(index);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_set_search_filter(move |which, value| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().set_search_filter(which, value);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_set_show_extensions(move |enabled| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().set_show_extensions(enabled);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_reopen_closed_tab(move || {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().reopen_closed_tab();
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_open_history_menu(move |direction, x, y| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().open_history_menu(direction, x, y);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_history_jump(move |position| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().history_jump(position);
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_open_file_location(move || {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().open_file_location();
+            }
+        });
+    }
+    {
+        let weak = Rc::downgrade(app);
+        ui.on_eject_drive_path(move |path| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow_mut().eject_drive_path(path.to_string());
             }
         });
     }
@@ -6306,4 +7219,79 @@ fn common_prefix(left: &str, right: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::SystemTime;
+
+    fn entry(name: &str, is_dir: bool, size: u64) -> FsEntry {
+        FsEntry {
+            name: name.to_string(),
+            path: PathBuf::from(name),
+            size,
+            is_dir,
+            is_hidden: false,
+            is_system: false,
+            is_reparse: false,
+            is_readonly: false,
+            is_dotfile: false,
+            attributes: 0,
+            created: None,
+            modified: Some(SystemTime::now()),
+            accessed: None,
+        }
+    }
+
+    #[test]
+    fn hidden_extensions_strip_only_the_final_suffix() {
+        assert_eq!(
+            display_leaf_name(&entry("notes.txt", false, 1), false),
+            "notes"
+        );
+        assert_eq!(
+            display_leaf_name(&entry("archive.tar.gz", false, 1), false),
+            "archive.tar"
+        );
+        assert_eq!(
+            display_leaf_name(&entry(".gitignore", false, 1), false),
+            ".gitignore"
+        );
+        assert_eq!(
+            display_leaf_name(&entry("LICENSE", false, 1), false),
+            "LICENSE"
+        );
+        assert_eq!(
+            display_leaf_name(&entry("Photos", true, 1), false),
+            "Photos"
+        );
+        assert_eq!(
+            display_leaf_name(&entry("notes.txt", false, 1), true),
+            "notes.txt"
+        );
+    }
+
+    #[test]
+    fn search_filters_match_kind_and_size() {
+        let file = entry("notes.txt", false, 10);
+        let folder = entry("Photos", true, 0);
+        let archive = entry("backup.zip", false, 5 * 1024 * 1024);
+        assert!(search_entry_matches(&file, 0, 0, 0));
+        assert!(!search_entry_matches(&file, 1, 0, 0));
+        assert!(search_entry_matches(&folder, 1, 0, 0));
+        assert!(!search_entry_matches(&folder, 2, 0, 0));
+        assert!(search_entry_matches(&archive, 3, 0, 0));
+        assert!(!search_entry_matches(&file, 3, 0, 0));
+        assert!(search_entry_matches(&file, 0, 0, 1));
+        assert!(!search_entry_matches(&file, 0, 0, 3));
+        assert!(search_entry_matches(&archive, 0, 0, 2));
+        // Folder sizes are estimates, so the size filter must not hide them.
+        assert!(search_entry_matches(&folder, 0, 0, 3));
+        // Modified just now: today/week/month match, older does not.
+        assert!(search_entry_matches(&file, 0, 1, 0));
+        assert!(search_entry_matches(&file, 0, 2, 0));
+        assert!(search_entry_matches(&file, 0, 3, 0));
+        assert!(!search_entry_matches(&file, 0, 4, 0));
+    }
 }

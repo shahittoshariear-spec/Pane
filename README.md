@@ -47,6 +47,7 @@ directly, and ships a two-tier Apple-style liquid-glass UI with the Pane visual 
   no label truncates and no dead band remains below the last item. Toasts are centered `38px`
   glass pills that auto-size to the status icon, message, and a strictly centered `24×24px`
   dismiss target with a `10px × 10px` `×`.
+- **Theme picker on every right-click menu.** File, background, and sidebar menus all carry a `Theme — <preset> · Dark/Light` entry that names the live theme. Hovering opens a 248px flyout whose rows show two-tone colour swatches computed for the current light/dark mode, a check on the active preset, a light/dark switch row, a Glass effects toggle, the first saved custom themes with their own swatches, and a shortcut into Appearance settings. Selecting a preset saves immediately.
 - **Zero-lag per-tab snapshots.** Every `Tab` owns its own `Rc<VecModel<FileRow>>` plus
   cached entries, sort/filter state, sizes, and selection. Switching or closing a tab only
   rebinds that model (no disk scan, no row rebuild, no string cloning on the UI thread);
@@ -112,7 +113,7 @@ directly, and ships a two-tier Apple-style liquid-glass UI with the Pane visual 
   windows, so text can never collide with `+ New`. Double-click the active crumb to edit.
   The dedicated 210px frosted search pill is flush with the pathway bar; its placeholder and
   `TextInput` both fill the full pill height with vertical centering, so glyphs stay on the
-  horizontal axis. `Ctrl+F` focuses it and `Esc` clears it. Queries filter the current listing
+  horizontal axis. `Ctrl+F` focuses it and `Esc` clears it. While a query is active, an Explorer-style filter row (Kind / Date modified / Size chips) refines both the instant top-level matches and the recursive results. Queries filter the current listing
   instantly, then a debounced cancellable walk searches every subfolder and replaces the
   results; nested hits render as `name (relative parent)` so the leaf name stays readable.
 - **Compact left-aligned columns:** `Name 260px`, `Size 84px`, `Share 72px`,
@@ -185,8 +186,10 @@ precedence for images and videos.
   Quick Access entry for **Remove from Quick Access**; built-in folders are hidden through a
   persisted `hidden_quick` list, while custom entries are removed from `pins`. Re-pinning a
   folder restores it.
-- **Recycle Bin** is always available at the bottom of Quick Access and opens the Windows
-  Recycle Bin through the shell namespace.
+- **Recycle Bin** is always available at the bottom of Quick Access and opens
+  Pane's native Recycle Bin panel (see File operations). Right-clicking a
+  drive in the sidebar adds **Eject** for removable/optical media next to
+  Open and Properties.
 - Three modes with a snappier 170ms width animation: **Expanded**, **Compact 52px icon rail**
   (hover tooltips), and **Fully hidden** (edge button restores).
 - Drag-to-resize handle clamped to `170–380px`; the width animation is disabled while
@@ -283,6 +286,8 @@ or the **Scale ▾** menu.
   sidebar places, drives, tabs, and breadcrumb segments animate an accent drop highlight
   while an accepted file drag hovers over them.
 
+- **Native Recycle Bin panel.** Clicking Recycle Bin in Quick Access (or typing `shell:RecycleBinFolder` in the address bar) opens a draggable, Explorer-style bin: command toolbar (Restore, Restore all, Delete, Empty bin), a filter box, and a sortable table (Name, Original location, Type, Size, Date deleted) with checkbox multi-selection (Ctrl/Shift-click, header select-all). Single-click selects — it never restores — double-click restores, and right-click offers Restore, Delete permanently, Open original folder, Copy original path, and Properties. Permanent deletes and Empty bin ask first; restoring over an existing file pauses with Keep both / Replace / Skip. The panel remembers its dragged position (double-click the header to recentre), and `Esc` unwinds menu → dialog → panel. Shortcut files also gain **Open file location**, and removable drives in the sidebar gain Explorer's **Eject**.
+
 ### Details inspector and previews
 
 - Hide/show with the toolbar Details button or `Alt+P`; the pane collapses to `0px` and
@@ -319,7 +324,11 @@ or the **Scale ▾** menu.
 `Ctrl+Shift+N` new folder · `Ctrl+N` new file · `Ctrl+Z/Y` undo/redo ·
 `Ctrl+Shift+C` copy path · `Alt+Enter` properties · `Alt+P` details ·
 `Ctrl+K` / `Ctrl+P` command palette · `Ctrl+Shift+1..8` Explorer view modes ·
-`Ctrl+Plus` / `Ctrl+Minus` UI zoom · `Ctrl+0` reset zoom · `Ctrl+Wheel` step views/zoom.
+`Ctrl+Plus` / `Ctrl+Minus` UI zoom · `Ctrl+0` reset zoom · `Ctrl+Wheel` step views/zoom ·
+`Ctrl+Shift+T` reopen closed tab · `Ctrl+E` focus search (alias of `Ctrl+F`).
+Right-clicking the Back/Forward buttons opens the tab's navigation history
+(Explorer parity); the View menu and Settings → Layout can hide known file
+extensions like Explorer's Folder Options.
 
 ## Build, test, and run
 
@@ -552,20 +561,45 @@ deployment machine if exact current numbers are required.
       contextual selection toolbar, hover Folder view / Send to flyouts, Compress to ZIP,
       Extract here, Create shortcut, Send to, and a brighter low-contrast frosted backdrop
       without black blotches.
+    - [x] v5.1 — Explorer parity pass: theme swatch flyout on file/background/
+          sidebar right-click menus naming the live preset + mode, modern
+          Recycle Bin (draggable panel, sortable table, multi-select restore/
+          delete, filter, confirmations, Keep both/Replace/Skip conflicts),
+          search Kind/Date/Size filter chips, hide-extensions option, Back/
+          Forward history menus, Ctrl+Shift+T reopen-closed-tab, Open file
+          location for shortcuts, drive Eject, and persisted window geometry.
 
 ## Known follow-ups
 
 - Virtualize the icon/tile/list `FlexboxLayout` flows for folders with tens of thousands of
   entries; Details and Content are already virtualized.
+- Remaining Explorer gaps: expandable folder tree in the sidebar, Group by,
+  a choose-columns picker (Created/Accessed), multi-file batch rename, and
+  browsing inside zip archives without extracting.
 - Re-measure final private commit on the deployment machine; the FemtoVG/OpenGL driver
   footprint is host-specific.
 - Optional elevated MFT path (`FSCTL_ENUM_USN_DATA`) for whole-volume sizing.
 - Snap Layouts flyout on maximize hover.
 - Explorer shell-extension context-menu entries (Pane currently ships its own menu).
-- Persist window geometry (position/size/maximized) alongside tabs.
 - UI smoke tests through a Slint headless harness.
 
 ## Changelog
+
+- **2026-12-09 — Explorer parity: theme everywhere, modern Recycle Bin, search filters.**
+  Right-click menus for files, empty space, and sidebar items now carry
+  `Theme — <preset> · Dark/Light` with a two-tone swatch flyout (active-preset
+  check, mode switch, glass toggle, saved custom themes, Appearance shortcut).
+  The Recycle Bin became a draggable Explorer-style panel: sortable/filterable
+  table, checkbox multi-selection, Restore/Restore all/Delete/Empty toolbar,
+  row context menu (Open original folder, Copy path, Properties), double-click
+  to restore, confirmation dialogs, and Keep both / Replace / Skip restore
+  conflicts. Also added search Kind/Date/Size chips, hide-extensions (View
+  menu + Settings → Layout), Back/Forward right-click history menus,
+  Ctrl+Shift+T reopen-closed-tab, Open file location for `.lnk` files, drive
+  Eject, Ctrl+E search focus, and persisted window geometry. Bin listing now
+  enumerates local drives only, skips orphaned `$I` records, clears read-only
+  payloads before permanent delete, and restores across volumes when needed.
+  Tests: 29 passed.
 
 - **2026-12-08 — Fix clipped content and dead resize grips after leaving full screen.** A
   top-edge drag from a maximized window restored the window rect but left winit's client

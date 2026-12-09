@@ -217,6 +217,92 @@ pub fn open_with(path: &Path) {
     let _ = unsafe { ShellExecuteExW(&mut info) };
 }
 
+fn shell_execute_verb(file: &str, verb: &str) -> bool {
+    let file = wide_string(file);
+    let verb = wide_string(verb);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
+        hwnd: HWND(std::ptr::null_mut()),
+        lpVerb: PCWSTR(verb.as_ptr()),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR::null(),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe { ShellExecuteExW(&mut info).is_ok() }
+}
+
+/// Ejects removable/optical media via the shell's drive verb, matching the
+/// Explorer This PC → Eject command. Fails cleanly on fixed drives.
+pub fn eject_drive(path: &Path) -> Result<(), String> {
+    let file = path.to_string_lossy().to_string();
+    if shell_execute_verb(&file, "Eject") {
+        Ok(())
+    } else {
+        Err(format!(
+            "Eject is only available for removable drives and optical media ({file})."
+        ))
+    }
+}
+
+/// Resolves a `.lnk` shortcut to its target path (Explorer's "Open file
+/// location"). Uses WScript.Shell, the same mechanism as shortcut creation;
+/// `%VAR%` segments in the stored target are expanded.
+pub fn resolve_shortcut(path: &Path) -> Option<PathBuf> {
+    let escaped = path.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$ErrorActionPreference='Stop'; $ws = New-Object -ComObject WScript.Shell; \
+         $s = $ws.CreateShortcut('{escaped}'); [Console]::Out.Write($s.TargetPath)"
+    );
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if text.is_empty() {
+        return None;
+    }
+    let target = PathBuf::from(expand_env_vars(&text));
+    if target.is_absolute() {
+        Some(target)
+    } else {
+        path.parent().map(|parent| parent.join(target))
+    }
+}
+
+fn expand_env_vars(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        match after.find('%') {
+            Some(end) if end > 0 => {
+                let name = &after[..end];
+                match std::env::var_os(name) {
+                    Some(value) => out.push_str(&value.to_string_lossy()),
+                    None => {
+                        out.push('%');
+                        out.push_str(name);
+                        out.push('%');
+                    }
+                }
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push_str(&rest[start..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Opens a Windows shell namespace such as `shell:RecycleBinFolder`.
 pub fn open_shell_namespace(namespace: &str) {
     let _ = std::process::Command::new("explorer.exe")

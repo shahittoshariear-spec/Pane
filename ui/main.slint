@@ -72,6 +72,7 @@ export struct DriveRow {
     bar-color: color,
     current: bool,
     icon: string,
+    ejectable: bool,
 }
 
 export struct BreakdownRow {
@@ -109,6 +110,17 @@ export struct RecycleRow {
     original: string,
     size-text: string,
     deleted-text: string,
+    type-text: string,
+    is-folder: bool,
+    selected: bool,
+}
+
+export struct HistoryRow {
+    label: string,
+    path: string,
+    // Absolute position in the tab history stack.
+    position: int,
+    current: bool,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -451,6 +463,7 @@ component IconButton inherits Rectangle {
     in property <length> icon-size: 16px;
     in property <length> radius: 7px;
     callback clicked;
+    callback right-clicked;
 
     width: 32px;
     height: button-height;
@@ -503,6 +516,11 @@ component IconButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                root.right-clicked();
+            }
+        }
     }
 
     Tooltip { text: @markdown("\{root.tip}"); }
@@ -704,11 +722,13 @@ component ActionButton inherits Rectangle {
     in property <string> label;
     in property <bool> primary: false;
     in property <bool> destructive: false;
+    in property <bool> enabled: true;
     callback clicked;
 
     width: max(88px, label-text.preferred-width + 24px);
     height: 32px;
     border-radius: 6px;
+    opacity: root.enabled ? 1.0 : 0.38;
     background: root.primary ? PaneTheme.accent
         : root.destructive ? (touch.has-hover ? PaneTheme.danger-hover : PaneTheme.danger)
         : (touch.has-hover ? PaneTheme.hover : PaneTheme.surface-2);
@@ -730,6 +750,7 @@ component ActionButton inherits Rectangle {
     }
 
     touch := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -742,6 +763,11 @@ component MenuItem inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> destructive: false;
     in property <bool> submenu: false;
+    // Optional leading colour swatch (theme picker) and trailing check.
+    in property <bool> show-swatch: false;
+    in property <color> swatch;
+    in property <color> swatch-2;
+    in property <bool> checked: false;
     callback clicked;
     callback hovered(bool);
 
@@ -757,19 +783,27 @@ component MenuItem inherits Rectangle {
         spacing: 8px;
         cross-axis-alignment: center;
 
+        Rectangle {
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: @linear-gradient(135deg, root.swatch 0%, root.swatch-2 100%);
+            border-width: 1px;
+            border-color: PaneTheme.glass-border-strong;
+            visible: root.show-swatch;
+        }
         Glyph {
             name: root.icon;
             glyph-size: 14px;
             color: root.destructive ? PaneTheme.danger : PaneTheme.text-muted;
-            visible: root.icon != "" && !menu-item-icon.has-asset;
+            visible: !root.show-swatch && root.icon != "" && !menu-item-icon.has-asset;
         }
         menu-item-icon := AssetIcon {
             name: root.icon;
             icon-size: 14px;
             tint: root.destructive ? PaneTheme.danger
                 : (touch.has-hover ? PaneTheme.accent-strong : PaneTheme.text-muted);
-            tinted: true;
-            visible: root.icon != "" && menu-item-icon.has-asset;
+            visible: !root.show-swatch && root.icon != "" && menu-item-icon.has-asset;
         }
         Text {
             text: root.label;
@@ -784,6 +818,12 @@ component MenuItem inherits Rectangle {
             min-width: 12px;
             height: 1px;
             background: transparent;
+        }
+        Glyph {
+            name: "check";
+            glyph-size: 12px;
+            color: PaneTheme.accent;
+            visible: root.checked;
         }
         Text {
             text: root.shortcut;
@@ -1609,6 +1649,7 @@ component DriveRowView inherits Rectangle {
     pure callback can-drop-here(string, data-transfer) -> bool;
     callback perform-drop(string, data-transfer, bool);
     callback clicked;
+    callback context(length, length);
 
     height: 48px;
     border-radius: 5px;
@@ -1726,6 +1767,11 @@ component DriveRowView inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
     }
 
     drive-drop := DropArea {
@@ -3304,6 +3350,58 @@ export component MainWindow inherits Window {
     property <bool> recycle-born: false;
     property <length> recycle-panel-width: min(780px, root.width - 40px);
     property <length> recycle-panel-height: min(580px, root.height - 40px);
+    property <bool> recycle-positioned: false;
+    in property <int> recycle-selected-count: 0;
+    in property <string> recycle-selected-text;
+    in-out property <int> recycle-sort-column: 2;
+    in-out property <bool> recycle-sort-ascending: false;
+    in-out property <string> recycle-filter: "";
+    // Restore-conflict dialog state (set by Rust when a restore would
+    // overwrite an existing item at its original location).
+    in-out property <bool> recycle-conflict-open: false;
+    in property <string> recycle-conflict-name;
+    in property <string> recycle-conflict-original;
+    // Confirmation dialog: 0 none, 1 empty bin, 2 delete selected,
+    // 3 delete the single row at recycle-confirm-index.
+    property <int> recycle-confirm-kind: 0;
+    property <int> recycle-confirm-index: -1;
+    property <string> recycle-confirm-name: "";
+    // Row context menu inside the bin panel.
+    property <int> recycle-ctx-index: -1;
+    property <string> recycle-ctx-name: "";
+    in-out property <length> recycle-ctx-x: 0px;
+    in-out property <length> recycle-ctx-y: 0px;
+    // Back/Forward history dropdown.
+    in property <[HistoryRow]> history-items;
+    in-out property <length> history-menu-x: 0px;
+    in-out property <length> history-menu-y: 0px;
+    in-out property <int> history-menu-direction: -1;
+    property <bool> history-suppress-click: false;
+    // Explorer search refinement chips (session state, owned by Rust).
+    in-out property <int> search-kind: 0;
+    in-out property <int> search-date: 0;
+    in-out property <int> search-size: 0;
+    in property <bool> show-extensions: true;
+    in-out property <bool> sidebar-ctx-is-drive: false;
+    // Human name of the active preset + light/dark mode, reused by every
+    // right-click Theme entry so the menu always reflects the live theme.
+    property <string> current-theme-name: (PaneTheme.preset == 0 ? "Obsidian"
+        : PaneTheme.preset == 1 ? "Graphite"
+        : PaneTheme.preset == 2 ? "Honey"
+        : PaneTheme.preset == 3 ? "Emerald"
+        : PaneTheme.preset == 4 ? "Rose"
+        : PaneTheme.preset == 5 ? "Frost"
+        : PaneTheme.preset == 6 ? "Custom"
+        : PaneTheme.preset == 7 ? "Emerald Gold"
+        : "Celestial Star") + (PaneTheme.dark ? " · Dark" : " · Light");
+    public function clamp-recycle-panel() {
+        if (root.recycle-open) {
+            root.recycle-x = max(8px, min(root.recycle-x, root.width - root.recycle-panel-width - 8px));
+            root.recycle-y = max(8px, min(root.recycle-y, root.height - root.recycle-panel-height - 8px));
+        }
+    }
+    changed width => { root.clamp-recycle-panel(); }
+    changed height => { root.clamp-recycle-panel(); }
     // Quick Access pin dragging: the pinned rows are contiguous, so the row
     // delta is all that is needed to compute the insertion index.
     in property <int> pin-count: 0;
@@ -3312,12 +3410,24 @@ export component MainWindow inherits Window {
     property <length> pin-drag-start-y: 0px;
     changed recycle-open => {
         if (self.recycle-open) {
-            self.recycle-x = max(8px, (root.width - self.recycle-panel-width) / 2);
-            self.recycle-y = max(8px, (root.height - self.recycle-panel-height) / 2);
+            // Keep the user's dragged position across open/close; only the
+            // first opening (or a double-click on the header) centres it.
+            if (!self.recycle-positioned) {
+                self.recycle-x = max(8px, (root.width - self.recycle-panel-width) / 2);
+                self.recycle-y = max(8px, (root.height - self.recycle-panel-height) / 2);
+                self.recycle-positioned = true;
+            }
+            self.clamp-recycle-panel();
+            self.recycle-confirm-kind = 0;
+            self.recycle-ctx-index = -1;
             self.recycle-born = false;
             // Defer the entrance so the freshly created panel paints at its
             // start state instead of depending on element init ordering.
             recycle-reveal.start();
+        } else {
+            self.recycle-dragging = false;
+            self.recycle-confirm-kind = 0;
+            self.recycle-ctx-index = -1;
         }
     }
 
@@ -3380,6 +3490,17 @@ export component MainWindow inherits Window {
         triggered => {
             recycle-reveal.stop();
             root.recycle-born = true;
+        }
+    }
+    // A right-click on Back/Forward opens its history menu on pointer-down;
+    // if the same gesture also emits `clicked` on release, this one-shot
+    // flag (auto-cleared) keeps the button from also navigating.
+    history-suppress-timer := Timer {
+        interval: 350ms;
+        running: false;
+        triggered => {
+            history-suppress-timer.stop();
+            root.history-suppress-click = false;
         }
     }
     property <int> zoom-percent: round(PaneTheme.ui-zoom * 100);
@@ -3630,6 +3751,24 @@ export component MainWindow inherits Window {
     callback recycle-restore(int);
     callback recycle-delete(int);
     callback recycle-empty();
+    callback recycle-select(int, bool, bool);
+    callback recycle-set-all-selected(bool);
+    callback recycle-sort(int);
+    callback recycle-filter-changed(string);
+    callback recycle-restore-selected();
+    callback recycle-restore-all();
+    callback recycle-delete-selected();
+    callback recycle-restore-conflict(int);
+    callback recycle-open-original(int);
+    callback recycle-properties(int);
+    callback recycle-copy-path(int);
+    callback set-search-filter(int, int);
+    callback set-show-extensions(bool);
+    callback reopen-closed-tab();
+    callback open-history-menu(int, length, length);
+    callback history-jump(int);
+    callback open-file-location();
+    callback eject-drive-path(string);
     callback new-item(int);
     callback open-properties();
     callback open-with();
@@ -4046,8 +4185,20 @@ export component MainWindow inherits Window {
                 root.close-visibility();
                 return accept;
             }
+            if (event.text == Key.Escape && root.recycle-open) {
+                if (root.recycle-confirm-kind != 0) {
+                    root.recycle-confirm-kind = 0;
+                } else if (root.recycle-conflict-open) {
+                    root.recycle-restore-conflict(2);
+                } else if (root.recycle-ctx-index >= 0) {
+                    root.recycle-ctx-index = -1;
+                } else {
+                    root.recycle-close();
+                }
+                return accept;
+            }
             if (root.rename-open || root.new-item-open || root.editing-address || root.palette-open
-                || root.first-run-open || root.settings-open || root.visibility-open) {
+                || root.first-run-open || root.settings-open || root.visibility-open || root.recycle-open) {
                 return reject;
             }
             if (event.modifiers.control && event.modifiers.shift && (event.text == "1" || event.text == "!")) {
@@ -4092,6 +4243,10 @@ export component MainWindow inherits Window {
             }
             if (event.modifiers.control && (event.text == "0" || event.text == ")")) {
                 root.zoom-to(1.0);
+                return accept;
+            }
+            if (event.modifiers.control && event.modifiers.shift && (event.text == "t" || event.text == "T")) {
+                root.reopen-closed-tab();
                 return accept;
             }
             if (event.modifiers.control && event.text == "t") {
@@ -4142,7 +4297,7 @@ export component MainWindow inherits Window {
                 root.cycle-sidebar();
                 return accept;
             }
-            if (event.modifiers.control && event.text == "f") {
+            if (event.modifiers.control && (event.text == "f" || event.text == "e")) {
                 search-field.focus();
                 return accept;
             }
@@ -4395,25 +4550,49 @@ export component MainWindow inherits Window {
 
                         IconButton {
                             icon: "back";
-                            tip: "Back (Alt+Left)";
+                            tip: "Back (Alt+Left) · right-click for history";
                             glass: true;
                             vector: true;
                             width: 28px;
                             button-height: 30px;
                             icon-size: 15px;
                             enabled: root.can-back;
-                            clicked => { root.go-back(); }
+                            clicked => {
+                                if (root.history-suppress-click) {
+                                    root.history-suppress-click = false;
+                                } else {
+                                    root.go-back();
+                                }
+                            }
+                            right-clicked => {
+                                root.history-suppress-click = true;
+                                history-suppress-timer.start();
+                                root.open-history-menu(-1, self.absolute-position.x, self.absolute-position.y + self.height + 2px);
+                                history-popup.show();
+                            }
                         }
                         IconButton {
                             icon: "forward";
-                            tip: "Forward (Alt+Right)";
+                            tip: "Forward (Alt+Right) · right-click for history";
                             glass: true;
                             vector: true;
                             width: 28px;
                             button-height: 30px;
                             icon-size: 15px;
                             enabled: root.can-forward;
-                            clicked => { root.go-forward(); }
+                            clicked => {
+                                if (root.history-suppress-click) {
+                                    root.history-suppress-click = false;
+                                } else {
+                                    root.go-forward();
+                                }
+                            }
+                            right-clicked => {
+                                root.history-suppress-click = true;
+                                history-suppress-timer.start();
+                                root.open-history-menu(1, self.absolute-position.x, self.absolute-position.y + self.height + 2px);
+                                history-popup.show();
+                            }
                         }
                         IconButton {
                             icon: "up";
@@ -4947,6 +5126,55 @@ export component MainWindow inherits Window {
                 }
             }
 
+            // ── Search refinements (Explorer-style chips, query active only) ──
+            if (root.search-text != "") : Rectangle {
+                height: 36px;
+                background: PaneTheme.command-bar;
+                clip: true;
+                animate background { duration: 150ms * PaneTheme.animation-scale; easing: ease-out; }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "FILTERS";
+                        color: PaneTheme.text-faint;
+                        font-size: (9px) * PaneTheme.text-scale;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                        vertical-alignment: center;
+                    }
+                    ChoicePill { label: "All"; active: root.search-kind == 0; clicked => { root.set-search-filter(0, 0); } }
+                    ChoicePill { label: "Folders"; active: root.search-kind == 1; clicked => { root.set-search-filter(0, 1); } }
+                    ChoicePill { label: "Files"; active: root.search-kind == 2; clicked => { root.set-search-filter(0, 2); } }
+                    ChoicePill { label: "Compressed"; active: root.search-kind == 3; clicked => { root.set-search-filter(0, 3); } }
+
+                    Rectangle { width: 6px; height: 1px; }
+
+                    ChoicePill { label: "Any date"; active: root.search-date == 0; clicked => { root.set-search-filter(1, 0); } }
+                    ChoicePill { label: "Today"; active: root.search-date == 1; clicked => { root.set-search-filter(1, 1); } }
+                    ChoicePill { label: "This week"; active: root.search-date == 2; clicked => { root.set-search-filter(1, 2); } }
+                    ChoicePill { label: "This month"; active: root.search-date == 3; clicked => { root.set-search-filter(1, 3); } }
+                    ChoicePill { label: "Older"; active: root.search-date == 4; clicked => { root.set-search-filter(1, 4); } }
+
+                    Rectangle { width: 6px; height: 1px; }
+
+                    ChoicePill { label: "Any size"; active: root.search-size == 0; clicked => { root.set-search-filter(2, 0); } }
+                    ChoicePill { label: "Under 1 MB"; active: root.search-size == 1; clicked => { root.set-search-filter(2, 1); } }
+                    ChoicePill { label: "1-100 MB"; active: root.search-size == 2; clicked => { root.set-search-filter(2, 2); } }
+                    ChoicePill { label: "Over 100 MB"; active: root.search-size == 3; clicked => { root.set-search-filter(2, 3); } }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: parent.width;
+                    background: PaneTheme.border;
+                }
+            }
 
             // ── Body ─────────────────────────────────────────────────────
             HorizontalLayout {
@@ -5016,6 +5244,16 @@ export component MainWindow inherits Window {
                                 can-drop-here(dest, data) => { return root.can-drop-on(dest, data); }
                                 perform-drop(dest, data, copy) => { root.perform-drop(dest, data, copy); }
                                 clicked => { root.navigate(drive.path); }
+                                context(x, y) => {
+                                    root.sidebar-ctx-x = x;
+                                    root.sidebar-ctx-y = y;
+                                    root.sidebar-ctx-path = drive.path;
+                                    root.sidebar-ctx-label = drive.label;
+                                    root.sidebar-ctx-pinned = false;
+                                    root.sidebar-ctx-removable = drive.ejectable;
+                                    root.sidebar-ctx-is-drive = true;
+                                    sidebar-popup.show();
+                                }
                             }
 
                             Rectangle { height: 10px; }
@@ -5068,6 +5306,7 @@ export component MainWindow inherits Window {
                                     root.sidebar-ctx-label = item.label;
                                     root.sidebar-ctx-pinned = item.pinned;
                                     root.sidebar-ctx-removable = item.removable;
+                                    root.sidebar-ctx-is-drive = false;
                                     sidebar-popup.show();
                                 }
                             }
@@ -6458,6 +6697,39 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                    if (root.ctx-is-file && root.ctx-index >= 0 && root.ctx-index < root.entries.length
+                        && root.entries[root.ctx-index].ext == "LNK") : MenuItem {
+                        label: "Open file location";
+                        icon: "folder";
+                        clicked => { root.close-context-menu(); root.open-file-location(); }
+                    }
+                    MenuItem {
+                        label: "Theme — " + root.current-theme-name;
+                        icon: PaneTheme.dark ? "moon" : "sun";
+                        submenu: true;
+                        hovered(hovering) => {
+                            if (hovering) {
+                                root.folder-view-open = false;
+                                root.send-to-open = false;
+                                root.theme-menu-x = ctx-card.x + ctx-card.width + 4px;
+                                if (root.theme-menu-x + 252px > root.width) {
+                                    root.theme-menu-x = max(8px, ctx-card.x - 256px);
+                                }
+                                root.theme-menu-y = self.absolute-position.y - 6px;
+                                root.theme-menu-open = true;
+                            }
+                        }
+                        clicked => {
+                            root.folder-view-open = false;
+                            root.send-to-open = false;
+                            root.theme-menu-x = ctx-card.x + ctx-card.width + 4px;
+                            if (root.theme-menu-x + 252px > root.width) {
+                                root.theme-menu-x = max(8px, ctx-card.x - 256px);
+                            }
+                            root.theme-menu-y = self.absolute-position.y - 6px;
+                            root.theme-menu-open = true;
+                        }
+                    }
                     if (root.ctx-is-file) : MenuItem {
                         label: "Open with…";
                         icon: "open-with";
@@ -6673,13 +6945,18 @@ export component MainWindow inherits Window {
                         clicked => { root.close-context-menu(); root.toggle-visibility(2); }
                     }
                     MenuItem {
+                        label: root.show-extensions ? "Hide file extensions" : "Show file extensions";
+                        icon: root.show-extensions ? "check" : "eye";
+                        clicked => { root.close-context-menu(); root.set-show-extensions(!root.show-extensions); }
+                    }
+                    MenuItem {
                         label: "Edit .paneignore rules...";
                         icon: "settings";
                         clicked => { root.close-context-menu(); root.open-visibility(); }
                     }
                     MenuDivider {}
                     MenuItem {
-                        label: "Theme";
+                        label: "Theme — " + root.current-theme-name;
                         icon: PaneTheme.dark ? "moon" : "sun";
                         submenu: true;
                         hovered(hovering) => {
@@ -6687,8 +6964,8 @@ export component MainWindow inherits Window {
                                 root.folder-view-open = false;
                                 root.send-to-open = false;
                                 root.theme-menu-x = ctx-card.x + ctx-card.width + 4px;
-                                if (root.theme-menu-x + 224px > root.width) {
-                                    root.theme-menu-x = max(8px, ctx-card.x - 228px);
+                                if (root.theme-menu-x + 252px > root.width) {
+                                    root.theme-menu-x = max(8px, ctx-card.x - 256px);
                                 }
                                 root.theme-menu-y = self.absolute-position.y - 6px;
                                 root.theme-menu-open = true;
@@ -6698,8 +6975,8 @@ export component MainWindow inherits Window {
                             root.folder-view-open = false;
                             root.send-to-open = false;
                             root.theme-menu-x = ctx-card.x + ctx-card.width + 4px;
-                            if (root.theme-menu-x + 224px > root.width) {
-                                root.theme-menu-x = max(8px, ctx-card.x - 228px);
+                            if (root.theme-menu-x + 252px > root.width) {
+                                root.theme-menu-x = max(8px, ctx-card.x - 256px);
                             }
                             root.theme-menu-y = self.absolute-position.y - 6px;
                             root.theme-menu-open = true;
@@ -6837,13 +7114,16 @@ export component MainWindow inherits Window {
             }
     }
 
-    // ── Theme hover flyout (background context menu) ────────────────────
+    // ── Theme hover flyout (file + background context menus) ────────────
+    // Every preset row carries a two-tone swatch computed for the current
+    // light/dark mode, a check on the active preset, and shortcuts naming
+    // the live mode — the picker always reflects the theme in use.
     if (root.theme-menu-open) : Rectangle {
         property <length> flyout-height: min(theme-menu-layout.preferred-height, root.height - 24px);
 
-        x: max(8px, min(root.theme-menu-x, root.width - 232px));
+        x: max(8px, min(root.theme-menu-x, root.width - 256px));
         y: max(8px, min(root.theme-menu-y, root.height - self.flyout-height - 8px));
-        width: 224px;
+        width: 248px;
         height: self.flyout-height;
         border-radius: 10px;
         background: PaneTheme.glass-popup;
@@ -6859,64 +7139,124 @@ export component MainWindow inherits Window {
                 spacing: 1px;
 
                 Text {
-                    text: "THEME";
+                    text: "COLOR THEME · " + root.current-theme-name;
                     color: PaneTheme.text-faint;
                     font-size: (9px) * PaneTheme.text-scale;
                     font-weight: 700;
                     letter-spacing: 0.6px;
                     height: 22px;
                     vertical-alignment: center;
+                    overflow: elide;
                 }
                 MenuItem {
                     label: "Obsidian";
-                    icon: PaneTheme.preset == 0 ? "check" : "";
+                    show-swatch: true;
+                    swatch: PaneTheme.dark ? #0A84FFFF : #007AFFFF;
+                    swatch-2: PaneTheme.dark ? #71B8FFFF : #6BB0FFFF;
+                    checked: PaneTheme.preset == 0;
                     clicked => { root.close-context-menu(); root.apply-theme-preset(0); }
                 }
                 MenuItem {
                     label: "Graphite";
-                    icon: PaneTheme.preset == 1 ? "check" : "";
+                    show-swatch: true;
+                    swatch: PaneTheme.dark ? #C7C7CCFF : #48484AFF;
+                    swatch-2: PaneTheme.dark ? #E7E7ECFF : #8E8E93FF;
+                    checked: PaneTheme.preset == 1;
                     clicked => { root.close-context-menu(); root.apply-theme-preset(1); }
                 }
                 MenuItem {
                     label: "Honey";
-                    icon: PaneTheme.preset == 2 ? "check" : "";
+                    show-swatch: true;
+                    swatch: PaneTheme.dark ? #FFB340FF : #B45F00FF;
+                    swatch-2: PaneTheme.dark ? #FFD28FFF : #E08A2EFF;
+                    checked: PaneTheme.preset == 2;
                     clicked => { root.close-context-menu(); root.apply-theme-preset(2); }
                 }
                 MenuItem {
                     label: "Emerald";
-                    icon: PaneTheme.preset == 3 ? "check" : "";
+                    show-swatch: true;
+                    swatch: PaneTheme.dark ? #30D158FF : #248A3DFF;
+                    swatch-2: PaneTheme.dark ? #7DE8A0FF : #54B26CFF;
+                    checked: PaneTheme.preset == 3;
                     clicked => { root.close-context-menu(); root.apply-theme-preset(3); }
                 }
                 MenuItem {
                     label: "Rose";
-                    icon: PaneTheme.preset == 4 ? "check" : "";
+                    show-swatch: true;
+                    swatch: PaneTheme.dark ? #FF6482FF : #D70015FF;
+                    swatch-2: PaneTheme.dark ? #FF9DB0FF : #E86B74FF;
+                    checked: PaneTheme.preset == 4;
                     clicked => { root.close-context-menu(); root.apply-theme-preset(4); }
                 }
                 MenuItem {
                     label: "Frost";
-                    icon: PaneTheme.preset == 5 ? "check" : "";
+                    show-swatch: true;
+                    swatch: PaneTheme.dark ? #64D2FFFF : #0071A4FF;
+                    swatch-2: PaneTheme.dark ? #A5E7FFFF : #4FB2D6FF;
+                    checked: PaneTheme.preset == 5;
                     clicked => { root.close-context-menu(); root.apply-theme-preset(5); }
                 }
                 MenuItem {
                     label: "Custom";
-                    icon: PaneTheme.preset == 6 ? "check" : "";
+                    show-swatch: true;
+                    swatch: PaneTheme.custom-accent;
+                    swatch-2: PaneTheme.custom-base;
+                    checked: PaneTheme.preset == 6;
                     clicked => { root.close-context-menu(); root.apply-theme-preset(6); }
                 }
                 MenuItem {
                     label: "Emerald Gold";
-                    icon: PaneTheme.preset == 7 ? "check" : "";
+                    show-swatch: true;
+                    swatch: PaneTheme.dark ? #2FE08BFF : #0F8A4CFF;
+                    swatch-2: PaneTheme.dark ? #FFD166FF : #C98A00FF;
+                    checked: PaneTheme.preset == 7;
                     clicked => { root.close-context-menu(); root.apply-theme-preset(7); }
                 }
                 MenuItem {
                     label: "Celestial Star";
-                    icon: PaneTheme.preset == 8 ? "check" : "";
+                    show-swatch: true;
+                    swatch: PaneTheme.dark ? #9C8CFFFF : #5B4FD1FF;
+                    swatch-2: PaneTheme.dark ? #6FE7FFFF : #0C7E9EFF;
+                    checked: PaneTheme.preset == 8;
                     clicked => { root.close-context-menu(); root.apply-theme-preset(8); }
                 }
                 Rectangle { height: 1px; background: PaneTheme.border; }
                 MenuItem {
-                    label: PaneTheme.glass-enabled ? "Glass effects: on" : "Glass effects: off";
-                    icon: PaneTheme.glass-enabled ? "check" : "";
+                    label: PaneTheme.dark ? "Switch to light mode" : "Switch to dark mode";
+                    shortcut: PaneTheme.dark ? "Dark" : "Light";
+                    icon: PaneTheme.dark ? "sun" : "moon";
+                    clicked => {
+                        root.pulse-visual(self.absolute-position.x + self.width / 2, self.absolute-position.y + self.height / 2, PaneTheme.accent);
+                        root.close-context-menu();
+                        root.toggle-theme();
+                    }
+                }
+                MenuItem {
+                    label: "Glass effects";
+                    shortcut: PaneTheme.glass-enabled ? "On" : "Off";
+                    icon: "panel-right";
+                    checked: PaneTheme.glass-enabled;
                     clicked => { root.close-context-menu(); root.set-glass-enabled(!PaneTheme.glass-enabled); }
+                }
+                if (root.custom-themes.length > 0) : Rectangle { height: 1px; background: PaneTheme.border; }
+                for theme[index] in root.custom-themes : MenuItem {
+                    visible: index < 6;
+                    label: theme.name;
+                    show-swatch: true;
+                    swatch: theme.accent;
+                    swatch-2: theme.base;
+                    checked: PaneTheme.preset == 6 && PaneTheme.custom-accent == theme.accent;
+                    clicked => { root.close-context-menu(); root.apply-custom-theme(index); }
+                }
+                Rectangle { height: 1px; background: PaneTheme.border; }
+                MenuItem {
+                    label: "Appearance settings…";
+                    icon: "settings";
+                    clicked => {
+                        root.close-context-menu();
+                        root.open-settings();
+                        root.switch-settings-page(0);
+                    }
                 }
             }
     }
@@ -6954,7 +7294,7 @@ export component MainWindow inherits Window {
                     clicked => { sidebar-popup.close(); root.sidebar-open(root.sidebar-ctx-path, true); }
                 }
                 Rectangle { height: 1px; background: PaneTheme.border; }
-                MenuItem {
+                if (!root.sidebar-ctx-is-drive) : MenuItem {
                     label: "Remove from Quick Access";
                     icon: "trash";
                     enabled: root.sidebar-ctx-removable;
@@ -6963,17 +7303,23 @@ export component MainWindow inherits Window {
                         root.remove-quick(root.sidebar-ctx-path);
                     }
                 }
-                MenuItem {
+                if (!root.sidebar-ctx-is-drive) : MenuItem {
                     label: "Move up";
                     icon: "chevron-up";
                     enabled: root.sidebar-ctx-pinned;
                     clicked => { sidebar-popup.close(); root.move-pin(root.sidebar-ctx-path, -1); }
                 }
-                MenuItem {
+                if (!root.sidebar-ctx-is-drive) : MenuItem {
                     label: "Move down";
                     icon: "chevron-down";
                     enabled: root.sidebar-ctx-pinned;
                     clicked => { sidebar-popup.close(); root.move-pin(root.sidebar-ctx-path, 1); }
+                }
+                if (root.sidebar-ctx-is-drive) : MenuItem {
+                    label: "Eject";
+                    icon: "export";
+                    enabled: root.sidebar-ctx-removable;
+                    clicked => { sidebar-popup.close(); root.eject-drive-path(root.sidebar-ctx-path); }
                 }
                 Rectangle { height: 1px; background: PaneTheme.border; }
                 MenuItem {
@@ -6990,6 +7336,16 @@ export component MainWindow inherits Window {
                     label: "Windows Properties";
                     icon: "info";
                     clicked => { sidebar-popup.close(); root.properties-path(root.sidebar-ctx-path); }
+                }
+                Rectangle { height: 1px; background: PaneTheme.border; }
+                MenuItem {
+                    label: "Theme — " + root.current-theme-name;
+                    icon: PaneTheme.dark ? "moon" : "sun";
+                    clicked => {
+                        sidebar-popup.close();
+                        root.open-settings();
+                        root.switch-settings-page(0);
+                    }
                 }
             }
         }
@@ -7029,6 +7385,47 @@ export component MainWindow inherits Window {
                     clicked => {
                         crumb-popup.close();
                         root.select-crumb-menu(item.path);
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Back/Forward history dropdown ───────────────────────────────────
+    history-popup := PopupWindow {
+        x: max(8px, min(root.history-menu-x, root.width - 300px));
+        y: max(8px, min(root.history-menu-y, root.height - 340px));
+        width: 288px;
+        height: history-layout.preferred-height;
+        close-policy: close-on-click-outside;
+
+        PopupCard {
+            history-layout := VerticalLayout {
+                padding: 5px;
+                spacing: 1px;
+
+                Text {
+                    text: root.history-menu-direction < 0 ? "BACK HISTORY" : "FORWARD HISTORY";
+                    color: PaneTheme.text-faint;
+                    font-size: (9px) * PaneTheme.text-scale;
+                    font-weight: 700;
+                    letter-spacing: 0.6px;
+                    height: 22px;
+                    vertical-alignment: center;
+                }
+                if (root.history-items.length == 0) : Text {
+                    text: root.history-menu-direction < 0 ? "No earlier folders" : "No later folders";
+                    color: PaneTheme.text-faint;
+                    font-size: (11px) * PaneTheme.text-scale;
+                    height: 30px;
+                    vertical-alignment: center;
+                }
+                for item in root.history-items : MenuItem {
+                    label: item.label;
+                    icon: "folder";
+                    clicked => {
+                        history-popup.close();
+                        root.history-jump(item.position);
                     }
                 }
             }
@@ -7246,6 +7643,11 @@ export component MainWindow inherits Window {
                     icon: "density";
                     clicked => { root.view-menu-open = false; root.toggle-density(); }
                 }
+                MenuItem {
+                    label: root.show-extensions ? "Hide file extensions" : "Show file extensions";
+                    icon: root.show-extensions ? "check" : "eye";
+                    clicked => { root.view-menu-open = false; root.set-show-extensions(!root.show-extensions); }
+                }
                 Rectangle { height: 1px; background: PaneTheme.border; }
                 MenuItem {
                     label: "Zoom in";
@@ -7331,6 +7733,7 @@ export component MainWindow inherits Window {
     // row-level popover can hold a stale model index or RefCell borrow.
     public function dismiss-row-popovers() {
         root.close-context-menu();
+        root.recycle-ctx-index = -1;
         root.folder-view-open = false;
         root.send-to-open = false;
         sidebar-popup.close();
@@ -7586,7 +7989,11 @@ export component MainWindow inherits Window {
         }
     }
 
-    // ── Native Recycle Bin ───────────────────────────────────────
+    // ── Native Recycle Bin ───────────────────────────────────────────
+    // Explorer-style bin: draggable panel, command toolbar, sortable
+    // table with checkbox multi-selection, filter box, per-row context
+    // menu, and confirmation + restore-conflict dialogs. A single click
+    // selects (it never restores); double-click restores.
     if (root.recycle-open) : Rectangle {
         x: 0;
         y: 0;
@@ -7622,15 +8029,16 @@ export component MainWindow inherits Window {
 
             VerticalLayout {
                 padding: 16px;
-                spacing: 11px;
+                spacing: 10px;
 
-                // Draggable glass header with a centred grip.
+                // Draggable glass header: drag anywhere except the buttons,
+                // double-click recentres. The position persists across opens.
                 Rectangle {
-                    height: 60px;
+                    height: 56px;
 
                     Rectangle {
                         x: (parent.width - 44px) / 2;
-                        y: 4px;
+                        y: 3px;
                         width: 44px;
                         height: 4px;
                         border-radius: 2px;
@@ -7639,8 +8047,8 @@ export component MainWindow inherits Window {
 
                     drag-area := TouchArea {
                         x: 0;
-                        y: 10px;
-                        width: parent.width - 44px;
+                        y: 6px;
+                        width: parent.width;
                         height: 50px;
                         mouse-cursor: grab;
                         pointer-event(event) => {
@@ -7664,6 +8072,11 @@ export component MainWindow inherits Window {
                             if (event.kind == PointerEventKind.up) {
                                 root.recycle-dragging = false;
                             }
+                        }
+                        double-clicked => {
+                            root.recycle-x = max(8px, (root.width - root.recycle-panel-width) / 2);
+                            root.recycle-y = max(8px, (root.height - root.recycle-panel-height) / 2);
+                            root.recycle-positioned = true;
                         }
                     }
 
@@ -7711,7 +8124,7 @@ export component MainWindow inherits Window {
                         }
                         IconButton {
                             icon: "close";
-                            tip: "Close Recycle Bin";
+                            tip: "Close Recycle Bin (Esc)";
                             width: 30px;
                             button-height: 30px;
                             icon-size: 12px;
@@ -7720,12 +8133,308 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                if (root.recycle-items.length == 0) : Rectangle {
+                // Command toolbar (Explorer ribbon row) + filter box.
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    ActionButton {
+                        label: "Restore";
+                        primary: true;
+                        enabled: root.recycle-selected-count > 0;
+                        clicked => { root.recycle-restore-selected(); }
+                    }
+                    ActionButton {
+                        label: "Restore all";
+                        enabled: root.recycle-items.length > 0;
+                        clicked => { root.recycle-restore-all(); }
+                    }
+                    ActionButton {
+                        label: "Delete";
+                        destructive: true;
+                        enabled: root.recycle-selected-count > 0;
+                        clicked => {
+                            root.recycle-confirm-index = -1;
+                            root.recycle-confirm-kind = 2;
+                        }
+                    }
+                    ActionButton {
+                        label: "Empty bin";
+                        destructive: true;
+                        enabled: root.recycle-items.length > 0;
+                        clicked => { root.recycle-confirm-kind = 1; }
+                    }
+                    Rectangle { horizontal-stretch: 1; height: 1px; }
+                    Rectangle {
+                        width: 190px;
+                        height: 32px;
+                        border-radius: 7px;
+                        background: PaneTheme.surface-2;
+                        border-width: 1px;
+                        border-color: PaneTheme.glass-border;
+                        clip: true;
+
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 9px;
+                            spacing: 6px;
+                            cross-axis-alignment: center;
+
+                            Glyph {
+                                name: "search";
+                                glyph-size: 12px;
+                                color: PaneTheme.text-faint;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 100%;
+                                clip: true;
+
+                                if (root.recycle-filter == "") : Text {
+                                    width: 100%;
+                                    height: 100%;
+                                    text: "Filter items...";
+                                    color: PaneTheme.text-faint;
+                                    font-size: (12px) * PaneTheme.text-scale;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                TextInput {
+                                    width: 100%;
+                                    height: 100%;
+                                    vertical-alignment: center;
+                                    font-size: (12px) * PaneTheme.text-scale;
+                                    color: PaneTheme.text;
+                                    single-line: true;
+                                    text: root.recycle-filter;
+                                    edited => {
+                                        root.recycle-filter = self.text;
+                                        root.recycle-filter-changed(self.text);
+                                    }
+                                    key-pressed(event) => {
+                                        if (event.text == Key.Escape) {
+                                            root.recycle-filter = "";
+                                            root.recycle-filter-changed("");
+                                            return accept;
+                                        }
+                                        return reject;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    IconButton {
+                        icon: "refresh";
+                        tip: "Refresh Recycle Bin";
+                        width: 30px;
+                        button-height: 30px;
+                        icon-size: 13px;
+                        clicked => { root.recycle-refresh(); }
+                    }
+                }
+
+                // Column headers — click to sort, like Explorer.
+                Rectangle {
+                    height: 28px;
+                    border-radius: 7px;
+                    background: PaneTheme.dark ? #FFFFFF0A : #00000008;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        cross-axis-alignment: center;
+
+                        Rectangle {
+                            width: 20px;
+                            height: 20px;
+                            border-radius: 6px;
+                            background: (root.recycle-selected-count > 0 && root.recycle-selected-count >= root.recycle-items.length && root.recycle-items.length > 0) ? PaneTheme.accent : transparent;
+                            border-width: 1.5px;
+                            border-color: root.recycle-selected-count > 0 ? PaneTheme.accent : PaneTheme.text-faint;
+                            animate background { duration: 120ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+
+                            Glyph {
+                                name: (root.recycle-selected-count > 0 && root.recycle-selected-count < root.recycle-items.length) ? "minimize" : "check";
+                                glyph-size: 11px;
+                                color: PaneTheme.dark ? #061E2CFF : white;
+                                visible: root.recycle-selected-count > 0;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.recycle-set-all-selected(!(root.recycle-selected-count > 0 && root.recycle-selected-count >= root.recycle-items.length && root.recycle-items.length > 0));
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 100%;
+
+                            HorizontalLayout {
+                                padding-left: 44px;
+                                spacing: 4px;
+                                cross-axis-alignment: center;
+
+                                Text {
+                                    text: "Name";
+                                    color: root.recycle-sort-column == 0 ? PaneTheme.accent : PaneTheme.text-muted;
+                                    font-size: (11px) * PaneTheme.text-scale;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                Glyph {
+                                    name: root.recycle-sort-ascending ? "chevron-up" : "chevron-down";
+                                    glyph-size: 9px;
+                                    color: PaneTheme.accent;
+                                    visible: root.recycle-sort-column == 0;
+                                }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.recycle-sort(0); } }
+                        }
+
+                        Rectangle {
+                            width: 170px;
+                            height: 100%;
+
+                            HorizontalLayout {
+                                spacing: 4px;
+                                cross-axis-alignment: center;
+
+                                Text {
+                                    text: "Original location";
+                                    color: root.recycle-sort-column == 1 ? PaneTheme.accent : PaneTheme.text-muted;
+                                    font-size: (11px) * PaneTheme.text-scale;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Glyph {
+                                    name: root.recycle-sort-ascending ? "chevron-up" : "chevron-down";
+                                    glyph-size: 9px;
+                                    color: PaneTheme.accent;
+                                    visible: root.recycle-sort-column == 1;
+                                }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.recycle-sort(1); } }
+                        }
+
+                        Rectangle {
+                            width: 84px;
+                            height: 100%;
+                            visible: root.recycle-panel-width > 600px;
+
+                            HorizontalLayout {
+                                spacing: 4px;
+                                cross-axis-alignment: center;
+
+                                Text {
+                                    text: "Type";
+                                    color: root.recycle-sort-column == 4 ? PaneTheme.accent : PaneTheme.text-muted;
+                                    font-size: (11px) * PaneTheme.text-scale;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                Glyph {
+                                    name: root.recycle-sort-ascending ? "chevron-up" : "chevron-down";
+                                    glyph-size: 9px;
+                                    color: PaneTheme.accent;
+                                    visible: root.recycle-sort-column == 4;
+                                }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.recycle-sort(4); } }
+                        }
+
+                        Rectangle {
+                            width: 74px;
+                            height: 100%;
+
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 4px;
+                                cross-axis-alignment: center;
+
+                                Text {
+                                    text: "Size";
+                                    color: root.recycle-sort-column == 3 ? PaneTheme.accent : PaneTheme.text-muted;
+                                    font-size: (11px) * PaneTheme.text-scale;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                Glyph {
+                                    name: root.recycle-sort-ascending ? "chevron-up" : "chevron-down";
+                                    glyph-size: 9px;
+                                    color: PaneTheme.accent;
+                                    visible: root.recycle-sort-column == 3;
+                                }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.recycle-sort(3); } }
+                        }
+
+                        Rectangle {
+                            width: 112px;
+                            height: 100%;
+                            visible: root.recycle-panel-width > 600px;
+
+                            HorizontalLayout {
+                                spacing: 4px;
+                                cross-axis-alignment: center;
+
+                                Text {
+                                    text: "Date deleted";
+                                    color: root.recycle-sort-column == 2 ? PaneTheme.accent : PaneTheme.text-muted;
+                                    font-size: (11px) * PaneTheme.text-scale;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                Glyph {
+                                    name: root.recycle-sort-ascending ? "chevron-up" : "chevron-down";
+                                    glyph-size: 9px;
+                                    color: PaneTheme.accent;
+                                    visible: root.recycle-sort-column == 2;
+                                }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.recycle-sort(2); } }
+                        }
+
+                        Rectangle { width: 64px; height: 1px; }
+                    }
+                }
+
+                if (root.recycle-items.length == 0 && root.recycle-filter == "") : Rectangle {
                     vertical-stretch: 1;
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+
+                        Text {
+                            text: "Recycle Bin is empty";
+                            color: PaneTheme.text;
+                            font-size: (15px) * PaneTheme.text-scale;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Deleted files and folders appear here until you restore them or delete them permanently.";
+                            color: PaneTheme.text-faint;
+                            font-size: (11.5px) * PaneTheme.text-scale;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if (root.recycle-items.length == 0 && root.recycle-filter != "") : Rectangle {
+                    vertical-stretch: 1;
+
                     Text {
-                        text: "Recycle Bin is empty";
+                        text: "No items match the current filter.";
                         color: PaneTheme.text-faint;
-                        font-size: (14px) * PaneTheme.text-scale;
+                        font-size: (13px) * PaneTheme.text-scale;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
@@ -7740,14 +8449,27 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         spacing: 4px;
                         for item[index] in root.recycle-items : Rectangle {
-                            height: 56px;
-                            border-radius: 11px;
-                            background: row-touch.has-hover ? PaneTheme.hover : PaneTheme.glass;
+                            height: 52px;
+                            border-radius: 10px;
+                            background: item.selected ? PaneTheme.selected : (row-touch.has-hover ? PaneTheme.hover : PaneTheme.glass);
                             border-width: 1px;
-                            border-color: row-touch.has-hover ? PaneTheme.glass-border-strong : PaneTheme.glass-border;
+                            border-color: item.selected ? PaneTheme.accent.with-alpha(0.45) : (row-touch.has-hover ? PaneTheme.glass-border-strong : PaneTheme.glass-border);
+                            animate background { duration: 120ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
                             row-touch := TouchArea {
-                                clicked => { root.recycle-restore(index); }
+                                mouse-cursor: pointer;
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                        root.recycle-select(index, event.modifiers.control, event.modifiers.shift);
+                                    } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                                        root.recycle-select(index, event.modifiers.control, event.modifiers.shift);
+                                        root.recycle-ctx-index = index;
+                                        root.recycle-ctx-name = item.name;
+                                        root.recycle-ctx-x = self.absolute-position.x + self.mouse-x;
+                                        root.recycle-ctx-y = self.absolute-position.y + self.mouse-y;
+                                    }
+                                }
+                                double-clicked => { root.recycle-restore(index); }
                             }
 
                             HorizontalLayout {
@@ -7757,18 +8479,38 @@ export component MainWindow inherits Window {
                                 cross-axis-alignment: center;
 
                                 Rectangle {
-                                    width: 34px;
-                                    height: 34px;
-                                    border-radius: 9px;
-                                    background: PaneTheme.danger.with-alpha(0.12);
+                                    width: 20px;
+                                    height: 20px;
+                                    border-radius: 6px;
+                                    background: item.selected ? PaneTheme.accent : transparent;
+                                    border-width: 1.5px;
+                                    border-color: item.selected ? PaneTheme.accent : PaneTheme.text-faint;
+                                    animate background { duration: 120ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+
                                     Glyph {
-                                        name: "trash";
-                                        glyph-size: 16px;
-                                        color: PaneTheme.danger;
+                                        name: "check";
+                                        glyph-size: 12px;
+                                        color: PaneTheme.dark ? #061E2CFF : white;
+                                        visible: item.selected;
                                         x: (parent.width - self.width) / 2;
                                         y: (parent.height - self.height) / 2;
                                     }
                                 }
+
+                                Rectangle {
+                                    width: 34px;
+                                    height: 34px;
+                                    border-radius: 9px;
+                                    background: item.is-folder ? PaneTheme.accent.with-alpha(0.14) : PaneTheme.danger.with-alpha(0.12);
+                                    Glyph {
+                                        name: item.is-folder ? "folder" : "file";
+                                        glyph-size: 16px;
+                                        color: item.is-folder ? PaneTheme.accent : PaneTheme.danger;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
+
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     spacing: 1px;
@@ -7786,25 +8528,315 @@ export component MainWindow inherits Window {
                                         overflow: elide;
                                     }
                                 }
-                                Text { text: item.size-text; color: PaneTheme.text-muted; font-size: (11px) * PaneTheme.text-scale; vertical-alignment: center; }
-                                Text { text: item.deleted-text; color: PaneTheme.text-faint; font-size: (10.5px) * PaneTheme.text-scale; vertical-alignment: center; }
-                                ActionButton { label: "Restore"; primary: true; clicked => { root.recycle-restore(index); } }
-                                ActionButton { label: "Delete"; destructive: true; clicked => { root.recycle-delete(index); } }
+
+                                Text {
+                                    text: item.type-text;
+                                    width: 84px;
+                                    visible: root.recycle-panel-width > 600px;
+                                    color: PaneTheme.text-muted;
+                                    font-size: (11px) * PaneTheme.text-scale;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: item.size-text;
+                                    width: 74px;
+                                    color: PaneTheme.text-muted;
+                                    font-size: (11px) * PaneTheme.text-scale;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: item.deleted-text;
+                                    width: 112px;
+                                    visible: root.recycle-panel-width > 600px;
+                                    color: PaneTheme.text-faint;
+                                    font-size: (10.5px) * PaneTheme.text-scale;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                IconButton {
+                                    icon: "undo";
+                                    tip: "Restore";
+                                    vector: true;
+                                    width: 28px;
+                                    button-height: 28px;
+                                    icon-size: 13px;
+                                    clicked => { root.recycle-restore(index); }
+                                }
+                                IconButton {
+                                    icon: "trash";
+                                    tip: "Delete permanently";
+                                    vector: true;
+                                    width: 28px;
+                                    button-height: 28px;
+                                    icon-size: 13px;
+                                    clicked => {
+                                        root.recycle-confirm-name = item.name;
+                                        root.recycle-confirm-index = index;
+                                        root.recycle-confirm-kind = 3;
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
                 HorizontalLayout {
-                    spacing: 8px;
-                    ActionButton { label: "Empty Recycle Bin"; destructive: true; clicked => { root.recycle-empty(); } }
-                    Rectangle { horizontal-stretch: 1; }
-                    ActionButton { label: "Refresh"; clicked => { root.recycle-refresh(); } }
-                    ActionButton { label: "Close"; clicked => { root.recycle-close(); } }
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: root.recycle-selected-text;
+                        color: PaneTheme.accent;
+                        font-size: (11.5px) * PaneTheme.text-scale;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        visible: root.recycle-selected-text != "";
+                    }
+                    Rectangle { horizontal-stretch: 1; height: 1px; }
+                    Text {
+                        text: "Click selects · double-click restores · right-click for more";
+                        color: PaneTheme.text-faint;
+                        font-size: (10px) * PaneTheme.text-scale;
+                        vertical-alignment: center;
+                        visible: root.recycle-panel-width > 620px;
+                        overflow: elide;
+                    }
+                    ActionButton {
+                        label: "Close";
+                        clicked => { root.recycle-close(); }
+                    }
+                }
+            }
+
+            // ── Permanent-delete / empty confirmation ───────────────────
+            if (root.recycle-confirm-kind != 0) : Rectangle {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                border-radius: 20px;
+                background: #0000006B;
+
+                TouchArea { clicked => { root.recycle-confirm-kind = 0; } }
+
+                Rectangle {
+                    width: min(400px, parent.width - 32px);
+                    height: 176px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 14px;
+                    background: PaneTheme.glass-modal;
+                    border-width: 1px;
+                    border-color: PaneTheme.glass-border-strong;
+                    drop-shadow-blur: 28px;
+                    drop-shadow-color: #000000B0;
+                    drop-shadow-offset-y: 10px;
+                    clip: true;
+
+                    TouchArea { width: 100%; height: 100%; }
+
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+
+                        Text {
+                            text: root.recycle-confirm-kind == 1 ? "Empty the Recycle Bin?" : root.recycle-confirm-kind == 2 ? "Delete selected items permanently?" : "Delete this item permanently?";
+                            color: PaneTheme.text;
+                            font-size: (15px) * PaneTheme.text-scale;
+                            font-weight: 700;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.recycle-confirm-kind == 1 ? "Every item in the Recycle Bin will be permanently deleted. This cannot be undone."
+                                : root.recycle-confirm-kind == 2 ? "The selected items will be permanently deleted. This cannot be undone."
+                                : ("\"" + root.recycle-confirm-name + "\" will be permanently deleted. This cannot be undone.");
+                            color: PaneTheme.text-muted;
+                            font-size: (12px) * PaneTheme.text-scale;
+                            wrap: word-wrap;
+                            vertical-stretch: 1;
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+
+                            ActionButton {
+                                label: "Cancel";
+                                clicked => { root.recycle-confirm-kind = 0; }
+                            }
+                            ActionButton {
+                                label: root.recycle-confirm-kind == 1 ? "Empty bin" : "Delete permanently";
+                                destructive: true;
+                                clicked => {
+                                    if (root.recycle-confirm-kind == 1) {
+                                        root.recycle-confirm-kind = 0;
+                                        root.recycle-empty();
+                                    } else if (root.recycle-confirm-kind == 2) {
+                                        root.recycle-confirm-kind = 0;
+                                        root.recycle-delete-selected();
+                                    } else {
+                                        root.recycle-confirm-kind = 0;
+                                        root.recycle-delete(root.recycle-confirm-index);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Restore name-conflict resolution ────────────────────────
+            if (root.recycle-conflict-open) : Rectangle {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                border-radius: 20px;
+                background: #0000006B;
+
+                TouchArea { }
+
+                Rectangle {
+                    width: min(440px, parent.width - 32px);
+                    height: 214px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 14px;
+                    background: PaneTheme.glass-modal;
+                    border-width: 1px;
+                    border-color: PaneTheme.glass-border-strong;
+                    drop-shadow-blur: 28px;
+                    drop-shadow-color: #000000B0;
+                    drop-shadow-offset-y: 10px;
+                    clip: true;
+
+                    TouchArea { width: 100%; height: 100%; }
+
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+
+                        Text {
+                            text: "Item already exists";
+                            color: PaneTheme.text;
+                            font-size: (15px) * PaneTheme.text-scale;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "\"" + root.recycle-conflict-name + "\" already exists at its original location:\n" + root.recycle-conflict-original + "\nKeep both items, replace the existing one, or skip this item?";
+                            color: PaneTheme.text-muted;
+                            font-size: (12px) * PaneTheme.text-scale;
+                            wrap: word-wrap;
+                            vertical-stretch: 1;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+
+                            ActionButton {
+                                label: "Skip";
+                                clicked => { root.recycle-restore-conflict(2); }
+                            }
+                            ActionButton {
+                                label: "Replace";
+                                destructive: true;
+                                clicked => { root.recycle-restore-conflict(1); }
+                            }
+                            ActionButton {
+                                label: "Keep both";
+                                primary: true;
+                                clicked => { root.recycle-restore-conflict(0); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Row context menu (inside the panel, window coordinates) ─────
+        if (root.recycle-ctx-index >= 0) : Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+
+            TouchArea {
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down) {
+                        root.recycle-ctx-index = -1;
+                    }
+                }
+            }
+
+            Rectangle {
+                x: max(root.recycle-x + 4px, min(root.recycle-ctx-x, root.recycle-x + root.recycle-panel-width - 240px));
+                y: max(root.recycle-y + 4px, min(root.recycle-ctx-y, root.recycle-y + root.recycle-panel-height - 212px));
+                width: 232px;
+                height: recycle-ctx-layout.preferred-height;
+                border-radius: 10px;
+                background: PaneTheme.glass-popup;
+                border-width: 1px;
+                border-color: PaneTheme.glass-border-strong;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: #0000008C;
+                drop-shadow-offset-y: 8px;
+                clip: true;
+
+                recycle-ctx-layout := VerticalLayout {
+                    padding: 5px;
+                    spacing: 1px;
+
+                    MenuItem {
+                        label: "Restore";
+                        icon: "undo";
+                        clicked => {
+                            root.recycle-restore(root.recycle-ctx-index);
+                            root.recycle-ctx-index = -1;
+                        }
+                    }
+                    MenuItem {
+                        label: "Delete permanently";
+                        icon: "trash";
+                        destructive: true;
+                        clicked => {
+                            root.recycle-confirm-name = root.recycle-ctx-name;
+                            root.recycle-confirm-index = root.recycle-ctx-index;
+                            root.recycle-confirm-kind = 3;
+                            root.recycle-ctx-index = -1;
+                        }
+                    }
+                    Rectangle { height: 1px; background: PaneTheme.border; }
+                    MenuItem {
+                        label: "Open original folder";
+                        icon: "folder";
+                        clicked => {
+                            root.recycle-open-original(root.recycle-ctx-index);
+                            root.recycle-ctx-index = -1;
+                        }
+                    }
+                    MenuItem {
+                        label: "Copy original path";
+                        icon: "copy-path";
+                        clicked => {
+                            root.recycle-copy-path(root.recycle-ctx-index);
+                            root.recycle-ctx-index = -1;
+                        }
+                    }
+                    MenuItem {
+                        label: "Properties";
+                        icon: "info";
+                        clicked => {
+                            root.recycle-properties(root.recycle-ctx-index);
+                            root.recycle-ctx-index = -1;
+                        }
+                    }
                 }
             }
         }
     }
+
 
     // ── Visibility & .paneignore drawer ─────────────────────────────────
     if (root.visibility-open) : Rectangle {
@@ -8597,6 +9629,18 @@ export component MainWindow inherits Window {
                                         if (value != (root.row-height > 30px)) {
                                             root.pulse-visual(self.absolute-position.x + self.width / 2, self.absolute-position.y + self.height / 2, PaneTheme.accent);
                                             root.toggle-density();
+                                        }
+                                    }
+                                }
+
+                                SwitchRow {
+                                    label: "Show file extensions";
+                                    description: "Like Explorer: hide known extensions in listings (full names still show in Rename (File Type)).";
+                                    checked: root.show-extensions;
+                                    toggled(value) => {
+                                        if (value != root.show-extensions) {
+                                            root.pulse-visual(self.absolute-position.x + self.width / 2, self.absolute-position.y + self.height / 2, PaneTheme.accent);
+                                            root.set-show-extensions(value);
                                         }
                                     }
                                 }
