@@ -256,6 +256,15 @@ pub struct App {
     hwnd: Option<windows::Win32::Foundation::HWND>,
 
     timer: Option<slint::Timer>,
+    /// Debounced settings flush for high-frequency paths (Ctrl+Wheel zoom /
+    /// view-mode steps): `Some(at)` = dirty since `at`, written by the pump
+    /// once the burst pauses instead of sync-writing JSON on every notch.
+    settings_save_at: Option<Instant>,
+    /// Folder-size progress arrives from 4 workers; coalesce UI rebuilds to
+    /// ~11/s instead of rebuilding every row on every 16ms pump tick.
+    live_rebuild_pending: bool,
+    last_live_rebuild: Instant,
+    last_window_maximized: bool,
     toast: Option<(String, Instant, bool)>,
     inspector_gen: u64,
     inspector_cancel: Arc<AtomicBool>,
@@ -364,6 +373,11 @@ pub fn run(
     // reveal or a restored "start minimized" state misfires, the window has
     // already been presented.
     ui_handle.show()?;
+
+    // Theme, icon and saved geometry go on *before* the event loop presents
+    // the first frame. Deferring them to a polling thread painted a white,
+    // default-sized frame first and then visibly jumped to the saved rect.
+    app.borrow_mut().early_window_setup();
     // Slint's default close behavior only hides the window. Persist state and
     // explicitly quit the event loop so closing the caption button, Alt+F4, or
     // WM_CLOSE always terminates Pane.
@@ -391,10 +405,31 @@ pub fn run(
     {
         let start_minimized = app.borrow().minimize_pending;
         let dark = app.borrow().settings.dark;
+        // Saved rect captured up front so the reveal thread can put the
+        // window where the user left it *before* its first presented frame,
+        // instead of flashing the default size/position first.
+        let (geo_x, geo_y, geo_w, geo_h, geo_maximized, geo_usable) = {
+            let settings = &app.borrow().settings;
+            (
+                settings.window_x,
+                settings.window_y,
+                settings.window_width,
+                settings.window_height,
+                settings.window_maximized,
+                settings.window_width >= 480
+                    && settings.window_height >= 360
+                    && platform::geometry_on_visible_monitor(
+                        settings.window_x,
+                        settings.window_y,
+                        settings.window_width,
+                        settings.window_height,
+                    ),
+            )
+        };
         thread::Builder::new()
             .name("pane-startup-reveal".into())
             .spawn(move || {
-                for _ in 0..80 {
+                for _ in 0..800 {
                     if let Some(hwnd) = platform::main_hwnd() {
                         platform::apply_theme(Some(hwnd), dark);
                         if start_minimized {
@@ -404,6 +439,16 @@ pub fn run(
                             platform::minimize(Some(hwnd));
                         } else {
                             platform::reveal(Some(hwnd), true);
+                            if geo_usable {
+                                platform::apply_window_geometry(
+                                    Some(hwnd),
+                                    geo_x,
+                                    geo_y,
+                                    geo_w,
+                                    geo_h,
+                                    geo_maximized,
+                                );
+                            }
                         }
                         break;
                     }
@@ -595,6 +640,10 @@ impl App {
             backdrop_rgba: None,
             hwnd: None,
             timer: None,
+            settings_save_at: None,
+            live_rebuild_pending: false,
+            last_live_rebuild: Instant::now(),
+            last_window_maximized: false,
             toast: None,
             inspector_gen: 0,
             inspector_cancel: Arc::new(AtomicBool::new(false)),
@@ -1159,17 +1208,16 @@ impl App {
             tab.selected.clear();
             tab.anchor = None;
             tab.cursor = None;
-            tab.entries.clear();
-            tab.entry_index.clear();
-            tab.view_entries.clear();
-            tab.view_rows.clear();
+            // Keep the previous folder's rows on screen until the new scan
+            // lands (Explorer does the same). Clearing the model here blanked
+            // the page for a frame and made every navigation feel ragged.
+            // handle_listed fully replaces entries/index/rows on arrival.
             tab.sizes.clear();
             tab.ignore = IgnoreRules::load_for(&path);
             tab.scan_ms = 0;
             if let Some(watcher) = tab.watcher.take() {
                 thread::spawn(move || drop(watcher));
             }
-            tab.model.set_vec(Vec::new());
             tab.view_ready = false;
         }
         // Bind the active tab's own model; a brand-new tab must not keep the
@@ -1177,11 +1225,14 @@ impl App {
         let model = self.tabs[self.active].model.clone();
         self.ui.set_entries(ModelRc::new(model));
         self.ui.set_search_text("".into());
+        // Unselect the retained rows so the old folder does not flash a stale
+        // selection while the new scan is in flight.
+        self.refresh_selection_visuals();
         self.bump_content();
         self.ui
             .set_address_text(path.to_string_lossy().as_ref().into());
         self.apply_view_for_active_path();
-        self.begin_scan(true);
+        self.begin_scan(false);
         self.refresh_ignore_model();
         self.push_models();
         self.push_chrome();
@@ -1281,6 +1332,8 @@ impl App {
             self.refresh_search_entries(tab_index);
         }
         if tab_index == self.active {
+            self.last_live_rebuild = Instant::now();
+            self.live_rebuild_pending = false;
             self.rebuild_view(UpdateMode::Full);
             if self.tabs[tab_index].search.is_empty() {
                 self.start_sizes_for_tab(tab_index);
@@ -1291,7 +1344,9 @@ impl App {
             self.sync_drag_data();
             self.refresh_inspector(true);
             self.refresh_ignore_model();
-            self.bump_content();
+            // No second content pulse here: navigate_to already started the
+            // single transition, and watcher/refresh rescans should land
+            // without dipping the whole page again.
             self.request_thumbnails();
             self.trim_at = Some(Instant::now() + Duration::from_secs(4));
         } else {
@@ -1512,6 +1567,40 @@ impl App {
         }
     }
 
+    /// One-shot native setup run synchronously after `show()` but before the
+    /// event loop's first present: DWM theme/backdrop, taskbar icon, the
+    /// forwarding subclass and the saved window rect all land before the
+    /// first frame exists, so launch shows the final window exactly once.
+    /// The startup-reveal thread and the pump remain as fallbacks.
+    fn early_window_setup(&mut self) {
+        // The HWND is usually created by the event loop's first iteration,
+        // so this only wins when `show()` created it synchronously. The
+        // startup thread and the pump's discovery apply the same setup
+        // within a tick of creation otherwise.
+        self.hwnd = platform::main_hwnd();
+        let Some(hwnd) = self.hwnd else {
+            return;
+        };
+        platform::apply_theme(Some(hwnd), self.settings.dark);
+        platform::set_window_icon(Some(hwnd), self.settings.dark);
+        platform::install_single_instance_forwarder(Some(hwnd));
+        platform::reveal(Some(hwnd), true);
+        self.startup_revealed = true;
+        // Applies the saved rect/maximized flag when present (and marks
+        // geometry_applied so the pump does not move the window again).
+        self.poll_window_geometry();
+        platform::sync_client_size(Some(hwnd));
+        let maximized = platform::is_maximized(Some(hwnd));
+        self.last_window_maximized = maximized;
+        self.ui.set_window_maximized(maximized);
+    }
+
+    /// Marks settings dirty for the pump to flush after a burst (wheel zoom,
+    /// view-mode steps) instead of writing the JSON file on every notch.
+    fn save_settings_soon(&mut self) {
+        self.settings_save_at = Some(Instant::now());
+    }
+
     /// Applies the saved geometry once (before the first poll tick settles)
     /// and debounces later moves/resizes into settings, so dragging the
     /// window does not rewrite the JSON file on every frame.
@@ -1633,7 +1722,7 @@ impl App {
         self.settings.folder_views.insert(path, mode);
         self.settings.view_mode = mode;
         self.ui.set_view_mode(mode);
-        self.save_settings();
+        self.save_settings_soon();
         self.bump_content();
         self.request_thumbnails();
         self.ui.invoke_grab_key_focus();
@@ -1691,7 +1780,7 @@ impl App {
         self.ui_zoom = zoom;
         self.settings.ui_zoom = zoom;
         self.ui.global::<PaneTheme>().set_ui_zoom(zoom);
-        self.save_settings();
+        self.save_settings_soon();
         self.ui.invoke_grab_key_focus();
     }
 
@@ -1729,8 +1818,10 @@ impl App {
                 .iter()
                 .filter_map(|&index| {
                     let entry = &tab.entries[index];
-                    (!entry.is_dir && preview::is_media_path(&entry.path))
-                        .then(|| entry.path.clone())
+                    (!entry.is_dir
+                        && (preview::is_media_path(&entry.path)
+                            || preview::is_shell_icon_path(&entry.path)))
+                    .then(|| entry.path.clone())
                 })
                 .filter(|path| {
                     !self.thumb_cache.contains_key(path)
@@ -1753,7 +1844,15 @@ impl App {
             .spawn(move || {
                 let mut items = Vec::new();
                 for path in paths {
-                    match preview::load_grid_thumbnail(&path) {
+                    // Media gets a thumbnail; executables & friends get the
+                    // file's own shell icon. The two sets are disjoint, so a
+                    // single cache keyed by path serves both.
+                    let loaded = if preview::is_media_path(&path) {
+                        preview::load_grid_thumbnail(&path)
+                    } else {
+                        preview::load_shell_icon(&path)
+                    };
+                    match loaded {
                         Some((width, height, rgba)) => items.push((path, width, height, rgba)),
                         None => items.push((path, 0, 0, Vec::new())),
                     }
@@ -1989,6 +2088,8 @@ impl App {
                         }
                     })
                     .unwrap_or_else(|| leaf_name.clone());
+                let cached_image = thumbs.get(&entry.path);
+                let is_shell_icon = !entry.is_dir && preview::is_shell_icon_path(&entry.path);
                 let row = FileRow {
                     name: display_name.as_str().into(),
                     path: entry.path.to_string_lossy().as_ref().into(),
@@ -2013,8 +2114,18 @@ impl App {
                     bar_percent: bar,
                     bar_color: thermal_color(bar),
                     thermal_tier: thermal_tier_index(bar),
-                    has_thumb: thumbs.contains_key(&entry.path),
-                    thumb: thumbs.get(&entry.path).cloned().unwrap_or_default(),
+                    has_thumb: !is_shell_icon && cached_image.is_some(),
+                    thumb: if is_shell_icon {
+                        slint::Image::default()
+                    } else {
+                        cached_image.cloned().unwrap_or_default()
+                    },
+                    has_icon: is_shell_icon && cached_image.is_some(),
+                    icon: if is_shell_icon {
+                        cached_image.cloned().unwrap_or_default()
+                    } else {
+                        slint::Image::default()
+                    },
                     is_cut: cut_paths.contains(&entry.path),
                     just_copied: copied_flash.contains(&entry.path),
                     just_pasted: pasted_flash.contains(&entry.path),
@@ -5427,7 +5538,10 @@ impl App {
         // Keep the native handle in sync without enumerating every top-level
         // window on each pump tick. Once found, the HWND is validated with the
         // cheap IsWindow call and only re-discovered if winit recreated it.
-        if self.last_hwnd_check.elapsed() > Duration::from_millis(400) {
+        // Until the HWND exists, retry discovery on every pump tick so the
+        // theme/geometry land within ~16ms of window creation instead of
+        // up to 400ms (and several default-sized frames) later.
+        if self.hwnd.is_none() || self.last_hwnd_check.elapsed() > Duration::from_millis(400) {
             self.last_hwnd_check = Instant::now();
             if self.hwnd.is_none() || !platform::is_window(self.hwnd) {
                 if let Some(hwnd) = platform::main_hwnd() {
@@ -5438,8 +5552,11 @@ impl App {
                 }
             }
             if let Some(hwnd) = self.hwnd {
-                self.ui
-                    .set_window_maximized(platform::is_maximized(Some(hwnd)));
+                let maximized = platform::is_maximized(Some(hwnd));
+                if maximized != self.last_window_maximized {
+                    self.last_window_maximized = maximized;
+                    self.ui.set_window_maximized(maximized);
+                }
                 // Maximizing/restoring through winit can reintroduce the native
                 // caption bits; keep the frame visually borderless.
                 platform::enforce_frameless(hwnd);
@@ -5634,11 +5751,28 @@ impl App {
         }
 
         if live_dirty {
+            self.live_rebuild_pending = true;
+        }
+        // Size progress streams in continuously while sizing; rebuilding
+        // every row 60x/s is what made navigation feel ragged. Coalesce to
+        // ~11 rebuilds/s — still smooth for the 240ms bar animations.
+        if self.live_rebuild_pending
+            && self.last_live_rebuild.elapsed() >= Duration::from_millis(90)
+        {
+            self.live_rebuild_pending = false;
+            self.last_live_rebuild = Instant::now();
             self.rebuild_view(UpdateMode::Live);
             self.refresh_inspector(false);
         }
         if inspect_dirty {
             self.rebuild_breakdown();
+        }
+
+        if let Some(at) = self.settings_save_at {
+            if at.elapsed() >= Duration::from_millis(600) {
+                self.settings_save_at = None;
+                self.save_settings();
+            }
         }
 
         if let Some((_, at, _)) = &self.toast {
@@ -7010,6 +7144,8 @@ fn rows_equal(left: &FileRow, right: &FileRow) -> bool {
         && left.thermal_tier == right.thermal_tier
         && left.has_thumb == right.has_thumb
         && left.thumb == right.thumb
+        && left.has_icon == right.has_icon
+        && left.icon == right.icon
         && (left.bar_percent - right.bar_percent).abs() < f32::EPSILON
         && left.is_cut == right.is_cut
         && left.just_copied == right.just_copied

@@ -18,19 +18,42 @@ use windows::core::PCWSTR;
 use crate::fs::scanner::wide_string;
 
 pub fn open_in_shell(path: &Path) {
+    // Launch through ShellExecuteEx with the file's own folder as the working
+    // directory — Explorer does the same, and portable `.exe` builds (games,
+    // installers) fail silently when started from Pane's install folder.
+    // `SEE_MASK_NOASYNC` keeps the call from racing a following navigation.
     let file = wide_string(&path.to_string_lossy());
     let operation = wide_string("open");
-    unsafe {
-        let result = ShellExecuteW(
-            HWND(std::ptr::null_mut()),
-            PCWSTR(operation.as_ptr()),
-            PCWSTR(file.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        );
-        // ShellExecute returns a value > 32 on success.
-        let _ = result.0 as isize;
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(|parent| wide_string(&parent.to_string_lossy()));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
+        hwnd: HWND(std::ptr::null_mut()),
+        lpVerb: PCWSTR(operation.as_ptr()),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpDirectory: directory
+            .as_ref()
+            .map_or(PCWSTR::null(), |value| PCWSTR(value.as_ptr())),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    let launched = unsafe { ShellExecuteExW(&mut info).is_ok() };
+    if !launched {
+        // Fall back to the simple synchronous form for associations that
+        // reject the extended info block.
+        unsafe {
+            let _ = ShellExecuteW(
+                HWND(std::ptr::null_mut()),
+                PCWSTR(operation.as_ptr()),
+                PCWSTR(file.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            );
+        }
     }
 }
 

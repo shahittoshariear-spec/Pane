@@ -8,6 +8,53 @@
 - Repo: https://github.com/shahittoshariear-spec/Pane (release `v5.0.0`)
 - Installed copy: `C:\Users\shahi\AppData\Local\Programs\Pane\pane.exe`
 
+## White flash, exe icons, navigation smoothness (2026-12-12)
+
+- **Never-white canvas:** `PaneTheme.bg` is opaque in both modes (the alpha-255
+  captured backdrop image still supplies colour), so no frame can clear white
+  when DWM/swapchain compositing hiccups or the window is occluded. Theme,
+  icon and saved geometry now land at window creation: the reveal thread
+  captures the saved rect up front and applies it right after reveal, and the
+  pump retries HWND discovery every tick until the frame exists (was 400ms),
+  shrinking the default-sized white first frame. `early_window_setup` is a
+  one-shot best effort for backends that create the HWND synchronously.
+- **Exe icons:** `preview::is_shell_icon_path`/`load_shell_icon`
+  (IShellItemImageFactory, ICONONLY, 128px) for exe/com/scr/msi/msp/lnk/bat/
+  cmd/jar, sharing the thumbnail cache; `FileRow.has-icon/icon` rendered in
+  every view (centred contain in icon view, cover media thumbs unchanged).
+  Inspector preview shows the icon too.
+- **Double-click launches:** every view's double-click used to rename when the
+  *name* was clicked; now it always opens (rename stays F2/menu).
+  `ops::open_in_shell` uses ShellExecuteEx with the file's folder as working
+  directory. Verified live: double-clicking taskmgr.exe's name launched it.
+- **Gray top outline:** both full-cover chrome-sheen rectangles removed (the
+  command-bar one restarted under the titlebar separator); separator is now
+  `border-soft`.
+- **Tick removed:** the selection check-badge on icon cards is gone.
+- **Share pill centred:** status-bar layout is cross-axis centred; Share and
+  zoom pills align on the same axis.
+- **`$Recycle.Bin` hidden at drive roots:** `scanner::is_drive_recycle_bin`
+  applied in `visibility::entry_visible` and recursive search. C:\ went
+  26 -> 25 items; nested namesakes remain visible (unit-tested).
+- **Smoother navigation:** previous folder stays on screen while the new scan
+  lands (no blank model clear in `navigate_to`, `begin_scan(false)`); the
+  second content pulse in `handle_listed` removed; per-card `born`
+  fade/scale removed from IconCard/TileCard; folder-size Live rebuilds
+  coalesced to ~11/s (`live_rebuild_pending`); Ctrl+Wheel zoom/view steps
+  debounce settings writes 600ms (`save_settings_soon`).
+- **Caught during verification:** an inverted `search.is_empty()` in
+  handle_listed (from this session's own edit) made every listing empty;
+  found by A/B screenshot against the installed baseline build, fixed.
+- **Verification:** `cargo test` 31 passed. Debug + release builds clean.
+  Release + installer rebuilt and reinstalled; installed exe is
+  byte-identical to `target/release/pane.exe` (sha256 `f600aa92...`).
+  Installed exe answers `--version` -> `Pane 5.0.0`.
+- **Env note:** GL window creation took ~23s in this session (fullscreen game
+  contending for the NVIDIA context; baseline build showed the same stall) —
+  smoke capture needs a long poll for the `Pane` title and a foreground
+  CopyFromScreen; PrintWindow returns black for the occluded GL surface.
+  Helpers kept in `.local/smoke-shot2.ps1` (gitignored).
+
 ## Explorer parity pass, theme menus, modern Recycle Bin (2026-12-09)
 
 ### Theme on every right-click menu

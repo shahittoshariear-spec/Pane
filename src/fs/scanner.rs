@@ -253,6 +253,20 @@ fn push_entry(dir: &Path, data: &WIN32_FIND_DATAW, out: &mut Vec<FsEntry>) {
     });
 }
 
+/// True for a drive root's own `$Recycle.Bin` folder (`C:\$Recycle.Bin`).
+/// Explorer never surfaces it in drive listings, so Pane hides exactly that
+/// one entry — a like-named folder anywhere deeper stays visible.
+pub fn is_drive_recycle_bin(path: &Path, name: &str, is_dir: bool) -> bool {
+    if !is_dir || !name.eq_ignore_ascii_case("$Recycle.Bin") {
+        return false;
+    }
+    match path.parent() {
+        // `C:\$Recycle.Bin`.parent() is the root `C:\`, whose own parent is None.
+        Some(parent) => parent.parent().is_none() || parent == Path::new("\\"),
+        None => false,
+    }
+}
+
 /// Directory-only scan used by the navigation tree.
 pub fn scan_subdirectories(dir: &Path) -> Result<Vec<FsEntry>, ScanError> {
     let mut entries = scan_directory(dir)?;
@@ -289,6 +303,9 @@ pub fn search_recursive(
             continue;
         };
         for entry in entries {
+            if is_drive_recycle_bin(&entry.path, &entry.name, entry.is_dir) {
+                continue;
+            }
             scanned += 1;
             if scanned > 250_000 || cancel.load(Ordering::Relaxed) {
                 break 'walk;

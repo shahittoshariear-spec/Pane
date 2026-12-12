@@ -81,16 +81,14 @@ export global PaneTheme {
     // Live UI zoom (0.85 – 1.50), driven by Ctrl+Plus / Ctrl+Minus / Ctrl+0 / Ctrl+Wheel
     in-out property <float> ui-zoom: 1.0;
 
-    // Surfaces — Apple-style neutral glass. Very low alpha lets the live blur
-    // carry the wallpaper color while these layers keep text legible. With
-    // glass disabled the canvas becomes a solid slab.
-    out property <brush> bg: !glass-enabled
-        ? (dark
-            ? @linear-gradient(155deg, #0B0D12FF 0%, #0B0D12FF 52%, #0B0D12FF 100%)
-            : @linear-gradient(155deg, #F2F3F5FF 0%, #F2F3F5FF 52%, #F2F3F5FF 100%))
-        : (dark
-            ? @linear-gradient(155deg, #0A0B0F0A 0%, #0A0B0F0A 52%, #0A0B0F0A 100%)
-            : @linear-gradient(155deg, #F5F5F70A 0%, #F5F5F70A 52%, #F5F5F70A 100%));
+    // Surfaces — Apple-style neutral glass. The base is deliberately OPAQUE
+    // in both modes: the captured blurred backdrop image (alpha 255, drawn
+    // over this) supplies the colour, so the window never depends on the
+    // transparent swapchain / DWM acrylic compositing to avoid flashing
+    // white on launch or after the window is occluded by another app.
+    out property <brush> bg: dark
+        ? @linear-gradient(155deg, #0B0D12FF 0%, #0B0D12FF 52%, #0B0D12FF 100%)
+        : @linear-gradient(155deg, #F2F3F5FF 0%, #F2F3F5FF 52%, #F2F3F5FF 100%);
     // Inner folder viewport: a light scrim over the blurred desktop.
     out property <color> surface: glass-enabled ? (dark ? #0E0F1266 : #FFFFFF5C) : (dark ? #101318FF : #FBFBFDFF);
     out property <color> surface-2: glass-enabled ? (dark ? #FFFFFF1A : #FFFFFFD9) : (dark ? #1B1E24FF : #FFFFFFFF);

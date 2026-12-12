@@ -28,6 +28,9 @@ export struct FileRow {
     thermal-tier: int,
     has-thumb: bool,
     thumb: image,
+    // The file's own shell icon (executables, installers, shortcuts, …).
+    has-icon: bool,
+    icon: image,
     is-cut: bool,
     just-copied: bool,
     just-pasted: bool,
@@ -2023,14 +2026,14 @@ component FileRowView inherits Rectangle {
                         data: root.data;
                         width: 18px * PaneTheme.ui-zoom;
                         height: 18px * PaneTheme.ui-zoom;
-                        visible: !root.data.has-thumb;
+                        visible: !root.data.has-thumb && !root.data.has-icon;
                     }
                     Image {
-                        source: root.data.thumb;
+                        source: root.data.has-thumb ? root.data.thumb : root.data.icon;
                         width: 18px * PaneTheme.ui-zoom;
                         height: 18px * PaneTheme.ui-zoom;
-                        image-fit: cover;
-                        visible: root.data.has-thumb;
+                        image-fit: root.data.has-thumb ? cover : contain;
+                        visible: root.data.has-thumb || root.data.has-icon;
                     }
                     if (!root.data.is-renaming) : Text {
                         text: root.data.name;
@@ -2197,13 +2200,9 @@ component FileRowView inherits Rectangle {
                     );
                 }
             }
-            double-clicked => {
-                if (self.mouse-x > 34px * PaneTheme.ui-zoom && self.mouse-x < root.col-name) {
-                    root.rename-request();
-                } else {
-                    root.open(root.index);
-                }
-            }
+            // Double-click anywhere opens (Explorer parity — including on
+            // the name); rename stays on F2 / the context menu.
+            double-clicked => { root.open(root.index); }
             scroll-event(event) => {
                 if (event.modifiers.control) {
                     root.wheel-step(event.delta-y / 1px);
@@ -2284,7 +2283,6 @@ component IconCard inherits Rectangle {
 
     property <bool> row-hovered: ta.has-hover;
     property <bool> bar-ready: false;
-    property <bool> born: false;
     property <length> card-width: (root.mode == 1 ? 112px : root.mode == 2 ? 96px : root.mode == 3 ? 76px : 64px) * PaneTheme.ui-zoom;
     property <length> card-height: (root.mode == 1 ? 92px : root.mode == 2 ? 80px : root.mode == 3 ? 64px : 56px) * PaneTheme.ui-zoom;
     property <length> art-size: (root.mode == 1 ? 48px : root.mode == 2 ? 42px : root.mode == 3 ? 38px : 28px) * PaneTheme.ui-zoom;
@@ -2295,26 +2293,29 @@ component IconCard inherits Rectangle {
             root.hover-end();
         }
     }
+    // No per-card "born" entrance: rows are recreated on every full rebuild
+    // (navigation, watcher refresh), so replaying a fade/scale each time is
+    // exactly what made folder switches feel ragged. The page-level
+    // content transition in MainWindow carries the motion instead.
     init => {
         root.bar-ready = true;
-        root.born = true;
     }
     clip: true;
     background: transparent;
-    opacity: (root.born ? 1.0 : 0.0) * (root.data.is-deleting ? 0.0
+    opacity: root.data.is-deleting ? 0.0
         : (root.data.is-cut ? 0.45
         : (root.data.just-pasted ? 0.7
-        : (drag-source.dragging ? 0.4 : 1.0))));
-    transform-scale-x: root.born ? (root.data.is-deleting ? 0.85
+        : (drag-source.dragging ? 0.4 : 1.0)));
+    transform-scale-x: root.data.is-deleting ? 0.85
         : (root.data.just-pasted ? 0.94
         : (folder-drop.has-drag ? 1.04
         : (drag-source.dragging ? 0.96
-        : (ta.pressed ? 0.96 : (ta.has-hover ? 1.015 : 1.0)))))) : 0.94;
-    transform-scale-y: root.born ? (root.data.is-deleting ? 0.85
+        : (ta.pressed ? 0.96 : (ta.has-hover ? 1.015 : 1.0)))));
+    transform-scale-y: root.data.is-deleting ? 0.85
         : (root.data.just-pasted ? 0.94
         : (folder-drop.has-drag ? 1.04
         : (drag-source.dragging ? 0.96
-        : (ta.pressed ? 0.96 : (ta.has-hover ? 1.015 : 1.0)))))) : 0.94;
+        : (ta.pressed ? 0.96 : (ta.has-hover ? 1.015 : 1.0)))));
     animate opacity { duration: 160ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     animate transform-scale-x { duration: 160ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     animate transform-scale-y { duration: 160ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
@@ -2372,15 +2373,26 @@ component IconCard inherits Rectangle {
                     height: root.art-size;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
-                    visible: root.data.is-folder || (!root.data.has-thumb && !root.is-video);
+                    visible: root.data.is-folder || (!root.data.has-thumb && !root.data.has-icon && !root.is-video);
                 }
 
+                // Media thumbnails fill the tile; a program's own shell icon
+                // sits centred at artwork size with its transparent margin.
                 Image {
                     source: root.data.thumb;
                     width: parent.width;
                     height: parent.height;
                     image-fit: cover;
                     visible: root.data.has-thumb && !root.data.is-folder;
+                }
+                Image {
+                    source: root.data.icon;
+                    width: root.art-size;
+                    height: root.art-size;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    image-fit: contain;
+                    visible: root.data.has-icon && !root.data.is-folder;
                 }
 
                 if (root.is-video) : FilmStrip {
@@ -2445,30 +2457,6 @@ component IconCard inherits Rectangle {
                     }
                 }
 
-                selection-badge := Rectangle {
-                    width: 17px * PaneTheme.ui-zoom;
-                    height: 17px * PaneTheme.ui-zoom;
-                    x: parent.width - self.width - 4px;
-                    y: 4px;
-                    border-radius: self.width / 2;
-                    background: PaneTheme.accent;
-                    border-width: 1px;
-                    border-color: #FFFFFFB8;
-                    opacity: root.data.selected ? 1.0 : 0.0;
-                    transform-scale-x: root.data.selected ? 1.0 : 0.6;
-                    transform-scale-y: root.data.selected ? 1.0 : 0.6;
-                    animate opacity { duration: 140ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
-                    animate transform-scale-x { duration: 140ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
-                    animate transform-scale-y { duration: 140ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
-
-                    Glyph {
-                        name: "check";
-                        glyph-size: 10px * PaneTheme.ui-zoom;
-                        color: PaneTheme.dark ? #061E2CFF : #FFFFFFFF;
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                    }
-                }
             }
         }
 
@@ -2562,13 +2550,7 @@ component IconCard inherits Rectangle {
                     );
                 }
             }
-            double-clicked => {
-                if (self.mouse-y > root.height * 0.62) {
-                    root.rename-request();
-                } else {
-                    root.open(root.index);
-                }
-            }
+            double-clicked => { root.open(root.index); }
             scroll-event(event) => {
                 if (event.modifiers.control) {
                     root.wheel-step(event.delta-y / 1px);
@@ -2615,10 +2597,8 @@ component TileCard inherits Rectangle {
 
     property <bool> row-hovered: ta.has-hover;
     property <bool> bar-ready: false;
-    property <bool> born: false;
     init => {
         root.bar-ready = true;
-        root.born = true;
     }
     changed row-hovered => {
         if (ta.has-hover) {
@@ -2629,10 +2609,10 @@ component TileCard inherits Rectangle {
     }
     clip: true;
     border-radius: 7px;
-    opacity: (root.born ? 1.0 : 0.0) * (root.data.is-deleting ? 0.0
+    opacity: root.data.is-deleting ? 0.0
         : (root.data.is-cut ? 0.45
         : (root.data.just-pasted ? 0.7
-        : (drag-source.dragging ? 0.4 : 1.0))));
+        : (drag-source.dragging ? 0.4 : 1.0)));
     background: root.data.selected ? PaneTheme.row-selected
         : (folder-drop.has-drag || root.data.just-copied || root.data.is-renaming ? PaneTheme.accent-soft
         : (ta.has-hover ? PaneTheme.card-glass : transparent));
@@ -2644,16 +2624,16 @@ component TileCard inherits Rectangle {
         : (ta.has-hover ? PaneTheme.glass-border : transparent))));
     animate background { duration: 120ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     animate border-color { duration: 120ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
-    transform-scale-x: root.born ? (root.data.is-deleting ? 0.85
+    transform-scale-x: root.data.is-deleting ? 0.85
         : (root.data.just-pasted ? 0.94
         : (folder-drop.has-drag ? 1.025
         : (drag-source.dragging ? 0.96
-        : (ta.pressed ? 0.97 : (ta.has-hover ? 1.01 : 1.0)))))) : 0.95;
-    transform-scale-y: root.born ? (root.data.is-deleting ? 0.85
+        : (ta.pressed ? 0.97 : (ta.has-hover ? 1.01 : 1.0)))));
+    transform-scale-y: root.data.is-deleting ? 0.85
         : (root.data.just-pasted ? 0.94
         : (folder-drop.has-drag ? 1.025
         : (drag-source.dragging ? 0.96
-        : (ta.pressed ? 0.97 : (ta.has-hover ? 1.01 : 1.0)))))) : 0.95;
+        : (ta.pressed ? 0.97 : (ta.has-hover ? 1.01 : 1.0)))));
     animate opacity { duration: 160ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     animate transform-scale-x { duration: 140ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     animate transform-scale-y { duration: 140ms * PaneTheme.animation-scale; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
@@ -2693,14 +2673,14 @@ component TileCard inherits Rectangle {
                 data: root.data;
                 width: 100%;
                 height: 100%;
-                visible: !(root.data.has-thumb && !root.data.is-folder);
+                visible: !((root.data.has-thumb || root.data.has-icon) && !root.data.is-folder);
             }
             Image {
-                source: root.data.thumb;
+                source: root.data.has-thumb ? root.data.thumb : root.data.icon;
                 width: parent.width;
                 height: parent.height;
                 image-fit: contain;
-                visible: root.data.has-thumb && !root.data.is-folder;
+                visible: (root.data.has-thumb || root.data.has-icon) && !root.data.is-folder;
             }
         }
 
@@ -2803,13 +2783,7 @@ component TileCard inherits Rectangle {
                     );
                 }
             }
-            double-clicked => {
-                if (self.mouse-x > 54px * PaneTheme.ui-zoom) {
-                    root.rename-request();
-                } else {
-                    root.open(root.index);
-                }
-            }
+            double-clicked => { root.open(root.index); }
             scroll-event(event) => {
                 if (event.modifiers.control) {
                     root.wheel-step(event.delta-y / 1px);
@@ -2939,14 +2913,14 @@ component ContentRowView inherits Rectangle {
                 data: root.data;
                 width: 100%;
                 height: 100%;
-                visible: !(root.data.has-thumb && !root.data.is-folder);
+                visible: !((root.data.has-thumb || root.data.has-icon) && !root.data.is-folder);
             }
             Image {
-                source: root.data.thumb;
+                source: root.data.has-thumb ? root.data.thumb : root.data.icon;
                 width: parent.width;
                 height: parent.height;
                 image-fit: contain;
-                visible: root.data.has-thumb && !root.data.is-folder;
+                visible: (root.data.has-thumb || root.data.has-icon) && !root.data.is-folder;
             }
         }
 
@@ -3074,13 +3048,7 @@ component ContentRowView inherits Rectangle {
                     );
                 }
             }
-            double-clicked => {
-                if (self.mouse-x > 62px * PaneTheme.ui-zoom) {
-                    root.rename-request();
-                } else {
-                    root.open(root.index);
-                }
-            }
+            double-clicked => { root.open(root.index); }
             scroll-event(event) => {
                 if (event.modifiers.control) {
                     root.wheel-step(event.delta-y / 1px);
@@ -3165,14 +3133,14 @@ component CompactRowView inherits Rectangle {
                 data: root.data;
                 width: 100%;
                 height: 100%;
-                visible: !(root.data.has-thumb && !root.data.is-folder);
+                visible: !((root.data.has-thumb || root.data.has-icon) && !root.data.is-folder);
             }
             Image {
-                source: root.data.thumb;
+                source: root.data.has-thumb ? root.data.thumb : root.data.icon;
                 width: parent.width;
                 height: parent.height;
                 image-fit: contain;
-                visible: root.data.has-thumb && !root.data.is-folder;
+                visible: (root.data.has-thumb || root.data.has-icon) && !root.data.is-folder;
             }
         }
 
@@ -3275,13 +3243,7 @@ component CompactRowView inherits Rectangle {
                     );
                 }
             }
-            double-clicked => {
-                if (self.mouse-x > 36px * PaneTheme.ui-zoom) {
-                    root.rename-request();
-                } else {
-                    root.open(root.index);
-                }
-            }
+            double-clicked => { root.open(root.index); }
             scroll-event(event) => {
                 if (event.modifiers.control) {
                     root.wheel-step(event.delta-y / 1px);
@@ -4400,17 +4362,9 @@ export component MainWindow inherits Window {
                 background: PaneTheme.titlebar;
                 animate background { duration: 150ms * PaneTheme.animation-scale; easing: ease-out; }
 
-                // Row 1 is intentionally rimless at the window edge; the
-                // square frame is the only outline. The sheen bleeds to the
-                // edge so no darker 1px strip can read as a border.
-                Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: 100%;
-                    height: 100%;
-                    background: PaneTheme.chrome-sheen;
-                }
-
+                // Row 1 is intentionally rimless at the window edge: no
+                // full-cover sheen gradient (its bright first row reads as a
+                // gray outline along the top of the window).
                 WindowMoveArea {
                     HorizontalLayout {
                         cross-axis-alignment: center;
@@ -4510,7 +4464,7 @@ export component MainWindow inherits Window {
                     y: parent.height - 1px;
                     height: 1px;
                     width: parent.width;
-                    background: PaneTheme.border;
+                    background: PaneTheme.border-soft;
                 }
             }
 
@@ -4525,17 +4479,9 @@ export component MainWindow inherits Window {
                 background: PaneTheme.command-bar;
                 animate background { duration: 150ms * PaneTheme.animation-scale; easing: ease-out; }
 
-                // No full-width top rim: the titlebar's bottom border already
-                // separates the two chrome rows without a gray line above the
-                // search pill. The sheen reaches the square frame edge.
-                Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: 100%;
-                    height: 100%;
-                    background: PaneTheme.chrome-sheen;
-                }
-
+                // No top rim at all on this row: a sheen restarting here,
+                // stacked on the titlebar separator, is the gray line that
+                // sat above the breadcrumb pill.
                 HorizontalLayout {
                     cross-axis-alignment: center;
                     padding-left: 6px;
@@ -6039,8 +5985,8 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             padding-left: 12px;
                             padding-right: 8px;
-                            padding-bottom: 4px;
                             spacing: 10px;
+                            cross-axis-alignment: center;
 
                             Text {
                                 text: root.status-left;
@@ -6060,6 +6006,7 @@ export component MainWindow inherits Window {
                                 HorizontalLayout {
                                     padding-left: 8px;
                                     padding-right: 8px;
+                                    cross-axis-alignment: center;
                                     Text {
                                         text: root.relative-scale ? "Share: largest sibling" : "Share: % of folder";
                                         color: PaneTheme.accent;
@@ -6469,13 +6416,15 @@ export component MainWindow inherits Window {
                     clip: true;
 
                     Image {
-                        source: root.entries[root.hover-info-index].thumb;
+                        source: root.entries[root.hover-info-index].has-thumb
+                            ? root.entries[root.hover-info-index].thumb
+                            : root.entries[root.hover-info-index].icon;
                         width: parent.width - 4px;
                         height: parent.height - 4px;
                         x: 2px;
                         y: 2px;
                         image-fit: contain;
-                        visible: root.entries[root.hover-info-index].has-thumb;
+                        visible: root.entries[root.hover-info-index].has-thumb || root.entries[root.hover-info-index].has-icon;
                     }
                     Glyph {
                         name: root.entries[root.hover-info-index].is-folder ? "folder" : "file";
@@ -6484,7 +6433,7 @@ export component MainWindow inherits Window {
                             ? PaneTheme.accent : PaneTheme.text-muted;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        visible: !root.entries[root.hover-info-index].has-thumb;
+                        visible: !root.entries[root.hover-info-index].has-thumb && !root.entries[root.hover-info-index].has-icon;
                     }
                 }
 

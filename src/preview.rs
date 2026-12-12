@@ -12,8 +12,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_RESIZETOFIT,
-    SIIGBF_THUMBNAILONLY,
+    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_ICONONLY,
+    SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY,
 };
 use windows::core::PCWSTR;
 
@@ -83,6 +83,21 @@ pub enum Preview {
     Message(String),
 }
 
+/// Launchable / installable types whose *own* icon (embedded in the file,
+/// exactly as Explorer shows it) should be fetched from the shell instead of
+/// the generic artwork. `.lnk` resolves to its target's icon.
+const SHELL_ICON_EXTENSIONS: &[&str] = &[
+    "exe", "com", "scr", "msi", "msp", "lnk", "bat", "cmd", "jar",
+];
+
+pub fn is_shell_icon_path(path: &Path) -> bool {
+    let extension = path
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    SHELL_ICON_EXTENSIONS.contains(&extension.as_str())
+}
+
 /// Whether a path is an image or video that should receive a shell preview
 /// thumbnail in the icon/tile/content view modes.
 pub fn is_media_path(path: &Path) -> bool {
@@ -114,6 +129,12 @@ pub fn load(path: &Path, is_dir: bool) -> Preview {
         return match shell_thumbnail(path) {
             Some(preview) => preview,
             None => Preview::Message("No thumbnail is available for this media file.".into()),
+        };
+    }
+    if is_shell_icon_path(path) {
+        return match shell_icon_sized(path, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT) {
+            Some(preview @ Preview::Image { .. }) => preview,
+            _ => Preview::Message("No icon is available for this program.".into()),
         };
     }
     if TEXT_EXTENSIONS.contains(&extension.as_str()) || (is_dotfile && extension.is_empty()) {
@@ -160,11 +181,33 @@ pub fn load_grid_thumbnail(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
+/// Loads the file's own shell icon (128px, transparent background) for
+/// executables and similar launchables, the way Explorer renders them.
+/// Returns straight RGBA bytes, or `None` when the shell has no icon.
+pub fn load_shell_icon(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
+    match shell_icon_sized(path, 128, 128)? {
+        Preview::Image {
+            width,
+            height,
+            rgba,
+        } => Some((width, height, rgba)),
+        _ => None,
+    }
+}
+
 fn shell_thumbnail_sized(path: &Path, width: i32, height: i32) -> Option<Preview> {
+    shell_image(path, width, height, false)
+}
+
+fn shell_icon_sized(path: &Path, width: i32, height: i32) -> Option<Preview> {
+    shell_image(path, width, height, true)
+}
+
+fn shell_image(path: &Path, width: i32, height: i32, icon_only: bool) -> Option<Preview> {
     unsafe {
         let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let com_initialized = com.is_ok();
-        let result = shell_thumbnail_inner(path, width, height);
+        let result = shell_thumbnail_inner(path, width, height, icon_only);
         if com_initialized {
             CoUninitialize();
         }
@@ -172,7 +215,7 @@ fn shell_thumbnail_sized(path: &Path, width: i32, height: i32) -> Option<Preview
     }
 }
 
-unsafe fn shell_thumbnail_inner(path: &Path, cx: i32, cy: i32) -> Option<Preview> {
+unsafe fn shell_thumbnail_inner(path: &Path, cx: i32, cy: i32, icon_only: bool) -> Option<Preview> {
     let wide: Vec<u16> = path
         .as_os_str()
         .to_string_lossy()
@@ -181,7 +224,14 @@ unsafe fn shell_thumbnail_inner(path: &Path, cx: i32, cy: i32) -> Option<Preview
         .collect();
     let factory: IShellItemImageFactory =
         unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None) }.ok()?;
-    let flags = SIIGBF(SIIGBF_RESIZETOFIT.0 | SIIGBF_THUMBNAILONLY.0);
+    // ICONONLY (never THUMBNAILONLY) returns the file's embedded icon with a
+    // transparent background; THUMBNAILONLY returns the cached Explorer
+    // thumbnail and must never be combined with it.
+    let flags = if icon_only {
+        SIIGBF(SIIGBF_RESIZETOFIT.0 | SIIGBF_ICONONLY.0)
+    } else {
+        SIIGBF(SIIGBF_RESIZETOFIT.0 | SIIGBF_THUMBNAILONLY.0)
+    };
     let bitmap = unsafe { factory.GetImage(SIZE { cx, cy }, flags) }.ok()?;
 
     let mut info = BITMAP::default();
@@ -275,6 +325,16 @@ mod tests {
             Preview::Text(text) => assert!(text.contains("name = \"pane\"")),
             other => panic!("expected text preview, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn shell_icon_loads_for_current_exe() {
+        assert!(is_shell_icon_path(Path::new("setup.exe")));
+        assert!(is_shell_icon_path(Path::new("driver.MSI")));
+        assert!(!is_shell_icon_path(Path::new("notes.txt")));
+        let exe = std::env::current_exe().expect("current exe");
+        let icon = load_shell_icon(&exe).expect("shell should return an icon for an exe");
+        assert!(icon.0 > 0 && icon.1 > 0 && !icon.2.is_empty());
     }
 
     #[test]
